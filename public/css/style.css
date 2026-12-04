@@ -1,0 +1,55 @@
+:root{--ink:#1F1740;--primary:#7054D1;--soft:#B4A0F5;--tint:#F3EFFC;--white:#fff}
+*{box-sizing:border-box;margin:0}
+html[lang=ar]{font-family:'IBM Plex Sans Arabic',system-ui,sans-serif}
+html[lang=en]{font-family:Roboto,system-ui,sans-serif}
+body{min-height:100vh;display:flex;flex-direction:column;color:var(--ink);background:var(--white);line-height:1.7}
+main{flex:1}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--soft);outline-offset:2px}
+.wrap{width:min(1120px,100% - 2.5rem);margin-inline:auto}
+.top{background:var(--ink);color:var(--white)}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding-block:.9rem;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:.6rem;text-decoration:none;font-weight:700;font-size:1.35rem}
+nav{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.lang{color:var(--soft);text-decoration:none;padding:.4rem .7rem;font-weight:500}
+.btn{display:inline-block;border-radius:10px;padding:.55rem 1.1rem;font:inherit;font-weight:600;text-decoration:none;border:2px solid transparent;cursor:pointer}
+.btn.lg{padding:.8rem 1.6rem;font-size:1.05rem}
+.btn.solid{background:var(--primary);color:var(--white)}.btn.solid:hover{background:#5f43bd}
+.btn.ghost{color:var(--white)}.btn.ghost:hover{background:#ffffff1a}
+.btn.outline{border-color:var(--soft);color:var(--white)}.btn.outline:hover{background:#ffffff14}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.hero{background:var(--ink);color:var(--white);padding-block:3.5rem 5rem}
+.hero-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:3rem;align-items:center}
+.pill{display:inline-block;background:#ffffff1a;color:var(--soft);border-radius:99px;padding:.15rem .9rem;font-size:.9rem;margin-bottom:1.2rem}
+h1{font-size:clamp(1.9rem,4.2vw,3rem);line-height:1.35;font-weight:700;max-width:20ch}
+html[lang=en] h1{max-width:22ch;line-height:1.2}
+.lead{color:var(--soft);font-size:1.15rem;max-width:52ch;margin-block:1.2rem 2rem}
+.cta{display:flex;gap:.8rem;flex-wrap:wrap}
+.card{background:var(--white);color:var(--ink);border-radius:20px;padding:1.5rem;box-shadow:0 0 0 6px #ffffff14}
+.card-top{display:flex;justify-content:space-between;gap:1rem;font-weight:600;margin-bottom:1rem}
+.card-top em{font-style:normal;font-weight:500;font-size:.85rem;background:var(--tint);color:var(--primary);border-radius:99px;padding:.1rem .7rem;white-space:nowrap}
+.redact{background:var(--ink);border-radius:10px;padding:.85rem 1rem;margin-bottom:1rem;font-size:.95rem}
+.redact span{color:var(--soft)}
+dl div{display:flex;justify-content:space-between;gap:1rem;padding-block:.6rem;border-top:1px solid var(--tint)}
+dt{color:#5a4f86}dd{font-weight:600}
+.band{background:var(--tint);padding-block:4rem}
+h2{font-size:clamp(1.5rem,3vw,2rem);margin-bottom:1.8rem}
+.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:2rem}
+.cols h3{font-size:1.15rem;margin-bottom:.4rem;color:var(--primary)}
+.how{padding-block:4rem}
+.how ol{list-style:none;padding:0;counter-reset:s;display:grid;grid-template-columns:repeat(4,1fr);gap:1.5rem}
+.how li{counter-increment:s;border-block-start:3px solid var(--soft);padding-block-start:1rem}
+.how li::before{content:counter(s);display:block;font-weight:700;font-size:1.6rem;color:var(--primary)}
+.final{background:var(--primary);color:var(--white);padding-block:3.5rem;text-align:center}
+.final p{margin-block:-.8rem 1.6rem}
+.final .btn.solid{background:var(--white);color:var(--ink)}
+.authbox{max-width:440px;padding-block:3.5rem}
+.authbox h1{font-size:2rem;margin-bottom:.6rem}
+.authbox form{display:grid;gap:1rem;margin-block:1.2rem}
+label{display:grid;gap:.3rem;font-weight:500}
+input{font:inherit;padding:.65rem .8rem;border:2px solid var(--soft);border-radius:10px;background:var(--white);color:var(--ink)}
+input:disabled{background:var(--tint)}
+.note{background:var(--tint);border-radius:10px;padding:.7rem 1rem}
+.foot{background:var(--ink);color:var(--soft);text-align:center;padding-block:1rem;font-size:.95rem}
+@media(max-width:860px){.hero-grid,.cols{grid-template-columns:1fr}.how ol{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.how ol{grid-template-columns:1fr}}
