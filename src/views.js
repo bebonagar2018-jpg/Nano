@@ -32,8 +32,13 @@ const T = {
   },
 };
 
-function layout({ lang, path, title, body, footer }) {
-  const t = T[lang], other = lang === 'ar' ? 'en' : 'ar';
+function layout({ lang, path, title, body, footer, user, csrf }) {
+  const t = T[lang], other = lang === 'ar' ? 'en' : 'ar', ar = lang === 'ar';
+  const links = [[`/${lang}/listings`, ar ? 'الإعلانات' : 'Listings']];
+  if (user?.role === 'seller') links.push([`/${lang}/seller/listings`, ar ? 'إعلاناتي' : 'My listings'], [`/${lang}/requests`, ar ? 'الطلبات' : 'Requests']);
+  if (user?.role === 'buyer') links.push([`/${lang}/requests`, ar ? 'طلباتي' : 'My requests']);
+  if (user?.role === 'admin') links.push([`/${lang}/admin`, ar ? 'لوحة التحكم' : 'Admin panel']);
+  const navLinks = links.map(([h, l]) => `<a class="navl" href="${h}">${l}</a>`).join('');
   return `<!doctype html><html lang="${lang}" dir="${t.dir}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
 <link rel="icon" href="/static/img/logo.svg" type="image/svg+xml">
@@ -42,10 +47,10 @@ function layout({ lang, path, title, body, footer }) {
 <link rel="stylesheet" href="/static/css/style.css"></head><body>
 <header class="top"><div class="wrap bar">
 <a class="brand" href="/${lang}"><img src="/static/img/logo.svg" alt="" width="32" height="32"><span>${t.name}</span></a>
-<nav><a class="lang" href="/${other}${path}" hreflang="${other}">${t.other}</a>
-<a class="btn ghost" href="/${lang}/login">${t.login}</a><a class="btn solid" href="/${lang}/register">${t.register}</a></nav></div></header>
+<nav>${navLinks}<a class="lang" href="/${other}${path}" hreflang="${other}">${t.other}</a>
+${user ? `<a class="btn ghost" href="/${lang}/account">${lang === 'ar' ? 'حسابي' : 'My account'}</a><form class="inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="${csrf}"><input type="hidden" name="lang" value="${lang}"><button class="linkbtn">${lang === 'ar' ? 'تسجيل الخروج' : 'Log out'}</button></form>` : `<a class="btn ghost" href="/${lang}/login">${t.login}</a><a class="btn solid" href="/${lang}/register">${t.register}</a>`}</nav></div></header>
 <main>${body}</main>
-<footer class="foot"><div class="wrap" dir="ltr">${esc(footer)}</div></footer></body></html>`;
+<footer class="foot"><div class="wrap" dir="ltr">${esc(footer)}</div></footer><script src="/static/js/app.js" defer></script></body></html>`;
 }
 
 function home(lang) {

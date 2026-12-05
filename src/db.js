@@ -42,12 +42,12 @@ const CATEGORIES = [
   ['education', 'تعليم وتدريب', 'Education & training'], ['digital', 'تطبيقات ومواقع', 'Apps & websites'],
   ['dormant', 'شركات خاملة بسجل تجاري', 'Dormant companies with registers']];
 
-const DEFAULT_SETTINGS = { footer_text: 'Made by EfhamAI & Bahaa El Nagar' };
+const DEFAULT_SETTINGS = { footer_text: 'Made by EfhamAI & Bahaa El Nagar', listing_approval: '0' };
 
 function openDb(file) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
+  db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL;');
   if (db.prepare('PRAGMA user_version').get().user_version < 1) {
     db.exec('BEGIN');
     try {
@@ -55,6 +55,48 @@ function openDb(file) {
       const c = db.prepare('INSERT INTO categories(slug,name_ar,name_en) VALUES(?,?,?)');
       CATEGORIES.forEach((r) => c.run(...r));
       db.exec('PRAGMA user_version=1; COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+  }
+  if (db.prepare('PRAGMA user_version').get().user_version < 2) {
+    db.exec(`BEGIN;
+ALTER TABLE users ADD COLUMN country TEXT;
+ALTER TABLE users ADD COLUMN governorate TEXT;
+ALTER TABLE users ADD COLUMN email_verified_at TEXT;
+CREATE TABLE sessions(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL);
+CREATE TABLE email_tokens(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('verify','reset')), expires_at INTEGER NOT NULL, used_at INTEGER);
+CREATE INDEX idx_sessions_user ON sessions(user_id);
+PRAGMA user_version=2; COMMIT;`);
+  }
+  if (db.prepare('PRAGMA user_version').get().user_version < 3) {
+    db.exec(`BEGIN;
+ALTER TABLE nda_requests ADD COLUMN message TEXT;
+ALTER TABLE nda_requests ADD COLUMN decided_at TEXT;
+ALTER TABLE nda_requests ADD COLUMN decided_by INTEGER REFERENCES users(id);
+CREATE INDEX idx_nda_buyer ON nda_requests(buyer_id);
+CREATE INDEX idx_listings_owner ON listings(owner_id);
+PRAGMA user_version=3; COMMIT;`);
+  }
+  if (db.prepare('PRAGMA user_version').get().user_version < 4) {
+    const addCol = (t, c, def) => { if (!db.prepare(`PRAGMA table_info(${t})`).all().some((r) => r.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`); };
+    db.exec('BEGIN');
+    try {
+      addCol('users', 'status', "TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','suspended'))");
+      addCol('listings', 'moderation_note', 'TEXT');
+      db.exec(`
+CREATE TABLE IF NOT EXISTS offers(id INTEGER PRIMARY KEY,
+  request_id INTEGER NOT NULL REFERENCES nda_requests(id) ON DELETE CASCADE, listing_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+  buyer_id INTEGER NOT NULL REFERENCES users(id), amount_egp INTEGER NOT NULL CHECK(amount_egp>0), terms TEXT, message TEXT,
+  status TEXT NOT NULL DEFAULT 'submitted' CHECK(status IN ('submitted','accepted','rejected','countered','withdrawn')),
+  seller_note TEXT, counter_amount_egp INTEGER, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, request_id INTEGER NOT NULL REFERENCES nda_requests(id) ON DELETE CASCADE,
+  sender_id INTEGER NOT NULL REFERENCES users(id), body TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY, admin_id INTEGER NOT NULL REFERENCES users(id), action TEXT NOT NULL,
+  target_type TEXT NOT NULL, target_id INTEGER NOT NULL, detail TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS idx_offers_request ON offers(request_id);
+CREATE INDEX IF NOT EXISTS idx_messages_request ON messages(request_id);
+PRAGMA user_version=4;`);
+      db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }
   }
   const s = db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)');
