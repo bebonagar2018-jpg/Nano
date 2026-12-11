@@ -1,5 +1,5 @@
 'use strict';
-// Super-admin control panel: overview, listings moderation, NDA request monitor, offers monitor, users, settings.
+// Super-admin control panel: overview, listings moderation + rating, NDA request monitor, offers monitor, users, settings.
 const crypto = require('crypto');
 const { getSetting, setSetting } = require('./db');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,8 +10,9 @@ const A = {
   panel: ['لوحة التحكم', 'Admin panel'], overview: ['نظرة عامة', 'Overview'], listings: ['الإعلانات', 'Listings'], requests: ['طلبات السرية', 'NDA requests'], offers: ['العروض', 'Offers'], users: ['المستخدمون', 'Users'],
   users_: ['المستخدمون', 'Users'], sellers: ['بايعون', 'Sellers'], buyers: ['مشترون', 'Buyers'], suspended: ['موقوفون', 'Suspended'], settings: ['الإعدادات', 'Settings'], footer: ['نص التذييل', 'Footer text'],
   approval: ['اشتراط اعتماد المدير قبل نشر أي إعلان', 'Require admin approval before a listing goes live'], save: ['حفظ', 'Save'], saved: ['تم الحفظ.', 'Saved.'], recent: ['آخر إجراءات المدير', 'Recent admin actions'], none: ['لا يوجد.', 'Nothing here.'],
-  all: ['الكل', 'All'], search: ['بحث', 'Search'], status: ['الحالة', 'Status'], role: ['الدور', 'Role'], approve: ['اعتماد ونشر', 'Approve & publish'], pause: ['إيقاف وإخفاء', 'Pause / hide'], reject: ['رفض', 'Reject'], del: ['حذف نهائي', 'Delete'],
-  note: ['سبب الرفض (يظهر للبائع)', 'Rejection reason (shown to seller)'], confirmDel: ['حذف الإعلان وكل طلباته وعروضه نهائيًا؟', 'Permanently delete this listing with its requests and offers?'], suspend: ['إيقاف الحساب', 'Suspend'], activate: ['تفعيل الحساب', 'Activate'],
+  all: ['الكل', 'All'], search: ['بحث', 'Search'], status: ['الحالة', 'Status'], role: ['الدور', 'Role'], approve: ['اعتماد وتقييم', 'Approve & rate'], pause: ['إيقاف وإخفاء', 'Pause / hide'], reject: ['رفض', 'Reject'], del: ['حذف نهائي', 'Delete'],
+  note: ['سبب الرفض (يظهر للبائع)', 'Rejection reason (shown to seller)'], reviewNote: ['ملاحظة التقييم والمصداقية', 'Admin verification & rating note'], ratingLbl: ['تقييم الإدارة (1-5)', 'Admin rating (1-5)'],
+  confirmDel: ['حذف الإعلان وكل طلباته وعروضه نهائيًا؟', 'Permanently delete this listing with its requests and offers?'], suspend: ['إيقاف الحساب', 'Suspend'], activate: ['تفعيل الحساب', 'Activate'],
   confirmSusp: ['إيقاف هذا الحساب؟ سيُخرج من كل الأجهزة وتختفي إعلاناته.', 'Suspend this account? It will be signed out and its listings hidden.'], revoke: ['سحب الموافقة', 'Revoke'], deal: ['غرفة الصفقة', 'Deal room'],
   buyer: ['المشتري', 'Buyer'], owner: ['المالك', 'Owner'], amount: ['المبلغ', 'Amount'], forL: ['الإعلان', 'Listing'], verified: ['مؤكَّد', 'Verified'], unverified: ['غير مؤكَّد', 'Unverified'], forbid: ['غير مسموح.', 'Not allowed.'], csrf: ['انتهت صلاحية الصفحة. حدّثها وأعد المحاولة.', 'This page expired. Reload and try again.'],
   eFooter: ['نص التذييل يجب أن يكون بين ١ و٢٠٠ حرف.', 'Footer text must be 1–200 characters.'], open: ['فتح', 'Open'],
@@ -48,11 +49,22 @@ ${statuses ? `<label>${t('status')}<select name="status"><option value="">${t('a
     }
     if (post && sec === 'listings' && op === 'action') {
       const l = q('SELECT id,status FROM listings WHERE id=?', id), a = g('action'); if (!l) return go(`/${lang}/admin/listings`);
-      if (a === 'publish') run("UPDATE listings SET status='published',moderation_note=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?", id);
-      else if (a === 'pause') run("UPDATE listings SET status='archived',updated_at=CURRENT_TIMESTAMP WHERE id=?", id);
-      else if (a === 'reject') run("UPDATE listings SET status='draft',moderation_note=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", g('note').slice(0, 500) || (ar ? 'تم رفض الإعلان من الإدارة.' : 'Rejected by the administrators.'), id);
-      else if (a === 'delete') run('DELETE FROM listings WHERE id=?', id); else return shell('Nano', `<p class="err">${t('forbid')}</p>`, 400);
-      audit(u, `listing.${a}`, 'listing', id); return go(`/${lang}/admin/listings${url.search}`);
+      if (a === 'publish') {
+        const rawRating = Number(g('admin_rating') || '4.5');
+        const rating = Number.isFinite(rawRating) ? Math.min(5, Math.max(1, Math.round(rawRating * 10) / 10)) : 4.5;
+        const revNote = g('admin_review_note').slice(0, 400) || (ar ? 'تمت مراجعة بيانات المشروع وتوثيقه من إدارة نانو.' : 'Reviewed and verified by Nano administrators.');
+        try {
+          run("UPDATE listings SET status='published',moderation_note=NULL,admin_rating=?,admin_review_note=?,admin_reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?", rating, revNote, id);
+        } catch (_) {
+          run("UPDATE listings SET status='published',moderation_note=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?", id);
+        }
+        audit(u, 'listing.publish', 'listing', id, `rating=${rating}`);
+      }
+      else if (a === 'pause') { run("UPDATE listings SET status='archived',updated_at=CURRENT_TIMESTAMP WHERE id=?", id); audit(u, 'listing.pause', 'listing', id); }
+      else if (a === 'reject') { run("UPDATE listings SET status='draft',moderation_note=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", g('note').slice(0, 500) || (ar ? 'تم رفض الإعلان من الإدارة.' : 'Rejected by the administrators.'), id); audit(u, 'listing.reject', 'listing', id); }
+      else if (a === 'delete') { run('DELETE FROM listings WHERE id=?', id); audit(u, 'listing.delete', 'listing', id); }
+      else return shell('Nano', `<p class="err">${t('forbid')}</p>`, 400);
+      return go(`/${lang}/admin/listings${url.search}`);
     }
     if (post && sec === 'users' && op === 'status') {
       const x = q('SELECT id,role,status FROM users WHERE id=?', id); if (!x || x.role === 'admin' || x.id === u.id) return shell('Nano', `<p class="err">${t('forbid')}</p>`, 403);
@@ -78,18 +90,25 @@ ${stat(`${t('requests')}: ${sl('pending')}`, R_.pending, `${B}/requests?status=p
     if (sec === 'listings') {
       const w = ['1=1'], a = []; if (ST[stF] && ['draft', 'pending_review', 'published', 'archived', 'sold'].includes(stF)) { w.push('l.status=?'); a.push(stF); }
       if (qp('q')) { w.push("(l.title_ar LIKE ? ESCAPE '\\' OR l.title_en LIKE ? ESCAPE '\\' OR o.email LIKE ? ESCAPE '\\')"); a.push(like(), like(), like()); }
-      const rows = all(`SELECT l.id,l.title_ar,l.status,l.moderation_note,o.email,o.status ostatus FROM listings l JOIN users o ON o.id=l.owner_id WHERE ${w.join(' AND ')} ORDER BY (l.status='pending_review') DESC, l.id DESC LIMIT 100`, ...a);
-      const acts = (r) => { const pa = `/${lang}/admin/listings/${r.id}/action`, o = { path: pa };
-        return [r.status !== 'published' ? af('publish', t('approve'), { ...o, cls: 'solid' }) : '', r.status === 'published' ? af('pause', t('pause'), o) : '',
-          ['pending_review', 'published'].includes(r.status) ? af('reject', t('reject'), { ...o, extra: `<input name="note" placeholder="${esc(t('note'))}" maxlength="500" aria-label="${esc(t('note'))}">` }) : '', af('delete', t('del'), { ...o, confirm: t('confirmDel') })].join(' '); };
-      return shell(t('listings'), `${filterForm(['pending_review', 'published', 'draft', 'archived', 'sold'])}<div class="rows">${rows.map((r) => `<div class="rowc"><div><a href="/${lang}/listings/${r.id}"><strong>${esc(r.title_ar)}</strong></a> <span class="hint">#${r.id} · ${esc(r.email)}${r.ostatus === 'suspended' ? ' · ' + sl('suspended') : ''}</span><br><span class="pill2 s-${r.status}">${sl(r.status)}</span>${r.moderation_note ? ` <span class="hint">${esc(r.moderation_note)}</span>` : ''}</div><div class="acts">${acts(r)}</div></div>`).join('') || `<p class="note">${t('none')}</p>`}</div>`);
+      const rows = all(`SELECT l.id,l.title_ar,l.status,l.moderation_note,l.admin_rating,l.admin_review_note,o.email,o.status ostatus FROM listings l JOIN users o ON o.id=l.owner_id WHERE ${w.join(' AND ')} ORDER BY (l.status='pending_review') DESC, l.id DESC LIMIT 100`, ...a);
+      const acts = (r) => {
+        const pa = `/${lang}/admin/listings/${r.id}/action`, o = { path: pa };
+        const rateExtra = `<input name="admin_rating" type="number" step="0.1" min="1" max="5" value="${esc(r.admin_rating || '4.5')}" aria-label="${esc(t('ratingLbl'))}" style="width:74px"><input name="admin_review_note" value="${esc(r.admin_review_note || '')}" placeholder="${esc(t('reviewNote'))}" maxlength="400" aria-label="${esc(t('reviewNote'))}">`;
+        return [
+          r.status !== 'published' ? af('publish', t('approve'), { ...o, cls: 'solid', extra: rateExtra }) : '',
+          r.status === 'published' ? af('pause', t('pause'), o) : '',
+          ['pending_review', 'published'].includes(r.status) ? af('reject', t('reject'), { ...o, extra: `<input name="note" placeholder="${esc(t('note'))}" maxlength="500" aria-label="${esc(t('note'))}">` }) : '',
+          af('delete', t('del'), { ...o, confirm: t('confirmDel') })
+        ].join(' ');
+      };
+      return shell(t('listings'), `${filterForm(['pending_review', 'published', 'draft', 'archived', 'sold'])}<div class="rows">${rows.map((r) => `<div class="rowc"><div><a href="/${lang}/listings/${r.id}"><strong>${esc(r.title_ar)}</strong></a> <span class="hint">#${r.id} · ${esc(r.email)}${r.ostatus === 'suspended' ? ' · ' + sl('suspended') : ''}${r.admin_rating ? ` · ★ ${Number(r.admin_rating).toFixed(1)}/5` : ''}</span><br><span class="pill2 s-${r.status}">${sl(r.status)}</span>${r.moderation_note ? ` <span class="hint">${esc(r.moderation_note)}</span>` : ''}</div><div class="acts">${acts(r)}</div></div>`).join('') || `<p class="note">${t('none')}</p>`}</div>`);
     }
     if (sec === 'requests') {
       const w = ['1=1'], a = []; if (['pending', 'approved', 'rejected'].includes(stF)) { w.push('n.status=?'); a.push(stF); }
       if (qp('q')) { w.push("(l.title_ar LIKE ? ESCAPE '\\' OR b.email LIKE ? ESCAPE '\\' OR o.email LIKE ? ESCAPE '\\')"); a.push(like(), like(), like()); }
       const rows = all(`SELECT n.id,n.status,n.created_at,l.id lid,l.title_ar,b.full_name bname,b.email bemail,o.email oemail,(SELECT COUNT(*) FROM offers x WHERE x.request_id=n.id) offers FROM nda_requests n JOIN listings l ON l.id=n.listing_id JOIN users b ON b.id=n.buyer_id JOIN users o ON o.id=l.owner_id WHERE ${w.join(' AND ')} ORDER BY (n.status='pending') DESC, n.id DESC LIMIT 100`, ...a);
       return shell(t('requests'), `${filterForm(['pending', 'approved', 'rejected'])}<div class="rows">${rows.map((r) => `<div class="rowc"><div><a href="/${lang}/listings/${r.lid}"><strong>${esc(r.title_ar)}</strong></a> <span class="hint">#${r.id} · ${esc(r.created_at.slice(0, 10))}</span><br><span class="pill2 r-${r.status}">${sl(r.status)}</span> ${t('buyer')}: ${esc(r.bname)} (<span dir="ltr">${esc(r.bemail)}</span>) · ${t('owner')}: <span dir="ltr">${esc(r.oemail)}</span> · ${t('offers')}: ${r.offers}</div>
-<div class="acts"><a href="/${lang}/deals/${r.id}">${t('deal')}</a>${r.status !== 'rejected' ? af('reject', t('revoke'), { path: `/${lang}/requests/${r.id}/decision` }).replace('value="reject"', 'value="reject"') : ''}</div></div>`).join('') || `<p class="note">${t('none')}</p>`}</div>`);
+<div class="acts"><a href="/${lang}/deals/${r.id}">${t('deal')}</a>${r.status !== 'rejected' ? af('reject', t('revoke'), { path: `/${lang}/requests/${r.id}/decision` }) : ''}</div></div>`).join('') || `<p class="note">${t('none')}</p>`}</div>`);
     }
     if (sec === 'offers') {
       const w = ['1=1'], a = []; if (['submitted', 'accepted', 'rejected', 'countered', 'withdrawn'].includes(stF)) { w.push('x.status=?'); a.push(stF); }
