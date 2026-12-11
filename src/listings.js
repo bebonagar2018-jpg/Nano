@@ -41,6 +41,11 @@ const L = { // [ar, en]
   priceIn: ['السعر المطلوب (ج.م)', 'Asking price (EGP)'], revIn: ['الإيراد السنوي (ج.م)', 'Annual revenue (EGP)'], netIn: ['صافي الربح السنوي (ج.م)', 'Annual net profit (EGP)'],
   save: ['حفظ', 'Save'], pick: ['اختر', 'Choose'], none3: ['—', '—'], noReq: ['لا توجد طلبات.', 'No requests.'], approve: ['موافقة', 'Approve'], reject: ['رفض', 'Reject'], revoke: ['سحب الموافقة', 'Revoke'],
   from: ['من', 'From'], country: ['الدولة', 'Country'], on: ['بتاريخ', 'On'], forL: ['الإعلان', 'Listing'], email: ['البريد', 'Email'], open: ['فتح', 'Open'],
+  adminScore: ['تقييم ومصداقية الإدارة', 'Admin rating & trust'], verifiedTxt: ['موثّق من نانو', 'Verified by Nano'], unverifiedTxt: ['قيد التقييم', 'Pending review'],
+  dataRoom: ['غرفة البيانات السرية (بعد موافقة NDA)', 'Confidential Data Room (Post-NDA)'],
+  dataRoomNote: ['هذه الأوراق والتفاصيل متاحة لك لأن طلب الـ NDA الخاص بك تمت الموافقة عليه.', 'These documents and details are unlocked because your NDA request was approved.'],
+  noDocs: ['لا توجد مستندات إضافية مرفقة حالياً؛ راجع التفاصيل السرية وغرفة الصفقة.', 'No additional files attached yet; review confidential details and the deal room.'],
+  docOpen: ['فتح المستند', 'Open document'],
   eTitle: ['العنوان العام (٥ أحرف على الأقل) والملخص (٢٠ حرفًا على الأقل) مطلوبان.', 'A public title (5+ chars) and summary (20+ chars) are required.'],
   eCat: ['اختر القطاع.', 'Choose a sector.'], eGov: ['اختر محافظة مصرية.', 'Choose an Egyptian governorate.'], eDeal: ['اختر نوع الصفقة.', 'Choose a deal type.'],
   eNum: ['تحقق من الأرقام (أرقام صحيحة فقط، والسعر مطلوب).', 'Check the numbers (whole numbers only; price is required).'], eName: ['اسم النشاط وهاتف المالك مطلوبان.', 'Business name and owner phone are required.'],
@@ -48,7 +53,7 @@ const L = { // [ar, en]
   eForbid: ['غير مسموح لهذا الحساب.', 'Not allowed for this account.'], eNda: ['يجب الموافقة على اتفاقية السرية.', 'You must agree to the NDA.'], eCsrf: ['انتهت صلاحية الصفحة. حدّثها وأعد المحاولة.', 'This page expired. Reload and try again.'], e404: ['غير موجود.', 'Not found.'],
 };
 
-module.exports = function makeListings(db, { send: send0, readBody, layout, footer }) {
+module.exports = function makeListings(db, { send: send0, readBody, layout, footer, notifyMail }) {
   const send = (...a) => (send0(...a), true);
   const q = (sql, ...a) => db.prepare(sql).get(...a), all = (sql, ...a) => db.prepare(sql).all(...a), run = (sql, ...a) => db.prepare(sql).run(...a);
   const tr = (lang) => (k) => L[k][lang === 'ar' ? 0 : 1];
@@ -64,6 +69,19 @@ module.exports = function makeListings(db, { send: send0, readBody, layout, foot
   const govName = (id, lang) => governorates(lang).find((g) => g[0] === id)?.[1] || id;
   const cats = () => all('SELECT id,name_ar,name_en FROM categories ORDER BY id');
 
+  function pushNotif(userId, type, titleAr, titleEn, bodyAr, bodyEn, linkPath) {
+    if (!userId) return;
+    try {
+      run(
+        `INSERT INTO notifications(user_id, type, title_ar, title_en, body_ar, body_en, link_path) VALUES(?,?,?,?,?,?,?)`,
+        userId, type, titleAr, titleEn, bodyAr, bodyEn, linkPath
+      );
+    } catch (_) {}
+    if (typeof notifyMail === 'function') {
+      try { notifyMail({ userId, type, titleAr, titleEn, bodyAr, bodyEn, linkPath }); } catch (_) {}
+    }
+  }
+
   // The ONLY shape that ever reaches a public/blind view. No name, phone, exact figures or owner identity.
   const teaser = (r, lang) => ({ id: r.id, title: (lang === 'en' && r.title_en) || r.title_ar, summary: (lang === 'en' && r.description_en) || r.description_ar || '',
     sector: lang === 'ar' ? r.name_ar : r.name_en, gov: govName(r.governorate, lang), price: range(r.asking_price_egp, PRICE, lang), revenue: range(r.annual_revenue_egp, REVENUE, lang),
@@ -71,7 +89,6 @@ module.exports = function makeListings(db, { send: send0, readBody, layout, foot
 
   const isStaff = (u) => u?.role === 'admin';
   const canManage = (u, r) => u && (isStaff(u) || (u.role === 'seller' && u.id === r.owner_id));
-  const approvedFor = (u, id) => u?.role === 'buyer' && !!q("SELECT 1 FROM nda_requests WHERE listing_id=? AND buyer_id=? AND status='approved'", id, u.id);
 
   async function handle(req, res, url, p) {
     const mm = p.match(/^\/(ar|en)\/((?:listings|seller\/listings|requests)(?:\/[a-z0-9]+)*)$/); if (!mm) return false;
@@ -88,10 +105,15 @@ module.exports = function makeListings(db, { send: send0, readBody, layout, foot
     const needLogin = () => go(`/${lang}/login`);
     const sellerOk = u && u.role === 'seller' && u.country === 'EG';
 
-    const card = (r) => { const c = teaser(r, lang); return `<article class="lcard"><div class="lc-top"><span class="badge">${t('blind')}</span><span class="lc-meta">${esc(c.sector)} · ${esc(c.gov)}</span></div>
+    const card = (r) => {
+      const c = teaser(r, lang);
+      const rVal = Number(r.admin_rating || 0);
+      const rBadge = rVal > 0 ? ` <span class="badge ok">★ ${rVal.toFixed(1)}/5</span>` : '';
+      return `<article class="lcard"><div class="lc-top"><span class="badge">${t('blind')}</span>${rBadge}<span class="lc-meta">${esc(c.sector)} · ${esc(c.gov)}</span></div>
 <h3><a href="/${lang}/listings/${c.id}">${esc(c.title)}</a></h3><p class="lc-sum">${esc(c.summary)}</p>
 <dl><div><dt>${t('price')}</dt><dd>${esc(c.price)}</dd></div><div><dt>${t('revenue')}</dt><dd>${esc(c.revenue)}</dd></div><div><dt>${t('years')}</dt><dd>${esc(c.years)}</dd></div></dl>
-<a class="btn solid" href="/${lang}/listings/${c.id}">${t('view')}</a></article>`; };
+<a class="btn solid" href="/${lang}/listings/${c.id}">${t('view')}</a></article>`;
+    };
     const opt = (v, label, sel) => `<option value="${esc(v)}"${String(v) === String(sel) ? ' selected' : ''}>${esc(label)}</option>`;
 
     // ---------- public feed ----------
@@ -99,11 +121,11 @@ module.exports = function makeListings(db, { send: send0, readBody, layout, foot
       const qs = url.searchParams, qv = (qs.get('q') || '').trim().slice(0, 80), gv = qs.get('gov') || '', cat = /^\d+$/.test(qs.get('cat') || '') ? qs.get('cat') : '', pr = qs.get('price') ?? '', sort = ['new', 'pa', 'pd'].includes(qs.get('sort')) ? qs.get('sort') : 'new';
       const page_ = Math.max(1, parseInt(qs.get('page'), 10) || 1), w = ["l.status='published'", "l.owner_id IN (SELECT id FROM users WHERE status='active')"], a = [];
       if (qv) { const like = `%${qv.replace(/[\\%_]/g, '\\$&')}%`; w.push("(l.title_ar LIKE ? ESCAPE '\\' OR l.title_en LIKE ? ESCAPE '\\' OR l.description_ar LIKE ? ESCAPE '\\' OR l.description_en LIKE ? ESCAPE '\\')"); a.push(like, like, like, like); }
-      if (isGov(gv)) { w.push('l.governorate=?'); a.push(gv); } else if (gv) { /* ignore invalid */ }
+      if (isGov(gv)) { w.push('l.governorate=?'); a.push(gv); }
       if (cat) { w.push('l.category_id=?'); a.push(Number(cat)); }
       if (/^[0-4]$/.test(pr)) { const i = +pr; if (i > 0) { w.push('l.asking_price_egp>=?'); a.push(PRICE[i - 1]); } if (i < PRICE.length) { w.push('l.asking_price_egp<?'); a.push(PRICE[i]); } }
       const where = w.join(' AND '), total = q(`SELECT COUNT(*) n FROM listings l WHERE ${where}`, ...a).n, order = { new: 'l.id DESC', pa: 'l.asking_price_egp ASC, l.id DESC', pd: 'l.asking_price_egp DESC, l.id DESC' }[sort];
-      const rows = all(`SELECT l.id,l.governorate,l.title_ar,l.title_en,l.description_ar,l.description_en,l.asking_price_egp,l.annual_revenue_egp,l.years_operating,l.deal_type,c.name_ar,c.name_en FROM listings l JOIN categories c ON c.id=l.category_id WHERE ${where} ORDER BY ${order} LIMIT ${PAGE} OFFSET ${(page_ - 1) * PAGE}`, ...a);
+      const rows = all(`SELECT l.id,l.governorate,l.title_ar,l.title_en,l.description_ar,l.description_en,l.asking_price_egp,l.annual_revenue_egp,l.years_operating,l.deal_type,l.admin_rating,c.name_ar,c.name_en FROM listings l JOIN categories c ON c.id=l.category_id WHERE ${where} ORDER BY ${order} LIMIT ${PAGE} OFFSET ${(page_ - 1) * PAGE}`, ...a);
       const pages = Math.max(1, Math.ceil(total / PAGE)), link = (n) => { const s = new URLSearchParams(qs); s.set('page', n); return `/${lang}/listings?${s}`; };
       const filters = `<form class="filters" method="get" action="/${lang}/listings"><label>${t('search')}<input name="q" value="${esc(qv)}" placeholder="${t('searchPh')}" maxlength="80"></label>
 <label>${t('location')}<select name="gov"><option value="">${t('allGov')}</option>${governorates(lang).map(([v, n]) => opt(v, n, gv)).join('')}</select></label>
@@ -125,7 +147,18 @@ module.exports = function makeListings(db, { send: send0, readBody, layout, foot
         if (!u) return needLogin();
         if (u.role !== 'buyer' || r.status !== 'published') return fail(403, 'eForbid');
         if (f.get('agree') !== '1') return fail(400, 'eNda');
-        run("INSERT OR IGNORE INTO nda_requests(listing_id,buyer_id,status,nda_accepted_at,message) VALUES(?,?,'pending',CURRENT_TIMESTAMP,?)", id, u.id, g('message').slice(0, 500));
+        const info = run("INSERT OR IGNORE INTO nda_requests(listing_id,buyer_id,status,nda_accepted_at,message) VALUES(?,?,'pending',CURRENT_TIMESTAMP,?)", id, u.id, g('message').slice(0, 500));
+        if (info.changes > 0) {
+          pushNotif(
+            r.owner_id,
+            'nda_request',
+            `طلب NDA جديد على: ${r.title_ar}`,
+            `New NDA request on: ${r.title_en || r.title_ar}`,
+            `قدّم ${u.full_name} طلب اطلاع وتوقيع اتفاقية سرية.`,
+            `${u.full_name} submitted an NDA access request.`,
+            `/requests`
+          );
+        }
         return go(`/${lang}/listings/${id}`);
       }
       const reqRow = u?.role === 'buyer' ? q('SELECT id,status FROM nda_requests WHERE listing_id=? AND buyer_id=?', id, u.id) : null;
@@ -143,12 +176,27 @@ module.exports = function makeListings(db, { send: send0, readBody, layout, foot
         else side = `<h2>${t('reqT')}</h2><p class="nda">${t('nda')}</p><form method="post" action="/${lang}/listings/${id}/request">${csrf}<label class="chk"><input type="checkbox" name="agree" value="1" required> ${t('agree')}</label><label>${t('msg')}<textarea name="message" rows="3" maxlength="500"></textarea></label><button class="btn solid lg">${t('send')}</button></form>`;
       }
       if (reveal && reqRow?.status === 'approved') bar += `<p class="note">${t('approved')} <a class="btn solid" href="/${lang}/deals/${reqRow.id}">${esc(t('dealLink'))}</a></p>`;
+
+      const ratingVal = Number(r.admin_rating || 0);
+      const isVerified = Number(r.verification_level || 0) >= 2 || ratingVal >= 4;
+      const scoreHtml = `<div class="trust-box"><strong>${t('adminScore')}:</strong> <span class="badge ${isVerified ? 'ok' : ''}">${isVerified ? t('verifiedTxt') : t('unverifiedTxt')}</span>${ratingVal > 0 ? ` <strong>★ ${ratingVal.toFixed(1)} / 5</strong>` : ''}${r.admin_review_note ? `<p class="hint">${esc(r.admin_review_note)}</p>` : ''}</div>`;
+
+      let docsHtml = '';
+      if (reveal) {
+        let docs = [];
+        try { docs = all('SELECT id,title,doc_type,doc_url,notes FROM listing_documents WHERE listing_id=? ORDER BY id DESC', id); } catch (_) { docs = []; }
+        const docList = docs.length
+          ? `<div class="rows">${docs.map((d) => `<div class="rowc"><div><strong>${esc(d.title)}</strong> <span class="hint">(${esc(d.doc_type)})</span>${d.notes ? `<br><span class="hint">${esc(d.notes)}</span>` : ''}</div><div class="acts"><a class="btn plain" href="${esc(d.doc_url)}" target="_blank" rel="noopener noreferrer">${t('docOpen')}</a></div></div>`).join('')}</div>`
+          : `<p class="note">${t('noDocs')}</p>`;
+        docsHtml = `<section class="dataroom"><h3>${t('dataRoom')}</h3><p class="note">${t('dataRoomNote')}</p>${docList}</section>`;
+      }
+
       const pubRows = row('sector', esc(c.sector)) + row('location', esc(c.gov)) + row('deal', esc(c.deal)) + row('years', esc(c.years)) + row('price', esc(c.price)) + row('revenue', esc(c.revenue));
       const privRows = reveal ? row('name', esc(r.business_name)) + row('phone', `<span dir="ltr">${esc(r.contact_phone)}</span>`) + row('price', money(r.asking_price_egp, lang)) + row('revenue', money(r.annual_revenue_egp, lang)) + row('net', money(r.annual_net_profit_egp, lang))
         + row('employees', r.employees_count ?? '—') + row('legal', r.legal_form ? pick(LEGAL, r.legal_form, lang) : '—') + row('register', yn(r.has_commercial_register)) + row('tax', yn(r.has_tax_card)) + row('premises', r.premises_tenure ? pick(PREM, r.premises_tenure, lang) : '—')
         + row('ownerDep', yn(r.owner_dependent)) + row('reason', esc(r.reason_for_sale || '—')) : '';
-      const body = `${bar}<div class="detail"><div><span class="badge ${reveal ? 'ok' : ''}">${reveal ? t('revealed') : t('blind')}</span><h2 class="dtitle">${esc(c.title)}</h2><p class="dsum">${esc(c.summary)}</p>
-<dl class="facts">${reveal ? privRows.replace(/^/, '') : pubRows}</dl>${reveal && r.notes ? `<h3>${t('notes')}</h3><p class="dsum">${esc(r.notes)}</p>` : ''}${reveal ? '' : `<p class="note">${t('blindNote')}</p>`}</div><aside class="side">${side}</aside></div>`;
+      const body = `${bar}<div class="detail"><div><span class="badge ${reveal ? 'ok' : ''}">${reveal ? t('revealed') : t('blind')}</span><h2 class="dtitle">${esc(c.title)}</h2>${scoreHtml}<p class="dsum">${esc(c.summary)}</p>
+<dl class="facts">${reveal ? privRows : pubRows}</dl>${reveal && r.notes ? `<h3>${t('notes')}</h3><p class="dsum">${esc(r.notes)}</p>` : ''}${docsHtml}${reveal ? '' : `<p class="note">${t('blindNote')}</p>`}</div><aside class="side">${side}</aside></div>`;
       return page(c.title, box(c.title, body, true));
     }
 
@@ -168,7 +216,7 @@ module.exports = function makeListings(db, { send: send0, readBody, layout, foot
       if (act === 'status') {
         if (!post) return go(`/${lang}/seller/listings`);
         const s = g('status'); if (!['draft', 'published', 'sold', 'archived'].includes(s)) return fail(400, 'eForbid');
-        const need = s === 'published' && !isStaff(u) && q("SELECT value v FROM settings WHERE key='listing_approval'")?.v === '1'; // admin approval mode
+        const need = s === 'published' && !isStaff(u) && q("SELECT value v FROM settings WHERE key='listing_approval'")?.v === '1';
         run('UPDATE listings SET status=?, updated_at=CURRENT_TIMESTAMP WHERE id=?', need ? 'pending_review' : s, lid); return go(`/${lang}/seller/listings`);
       }
       if (sub === 'new' && !sellerOk) return fail(403, 'eForbid');
@@ -222,10 +270,22 @@ ${sel('ownerDep', 'owner_dependent', [['1', t('yes')], ['0', t('no')]], v.owner_
       if (!u) return needLogin();
       if (seg.length === 3 && seg[2] === 'decision') {
         if (!post) return go(`/${lang}/requests`);
-        const r = q('SELECT n.id,n.status,l.owner_id FROM nda_requests n JOIN listings l ON l.id=n.listing_id WHERE n.id=?', Number(seg[1]));
+        const r = q('SELECT n.id,n.status,n.buyer_id,n.listing_id,l.owner_id,l.title_ar,l.title_en FROM nda_requests n JOIN listings l ON l.id=n.listing_id WHERE n.id=?', Number(seg[1]));
         if (!r || !(isStaff(u) || (u.role === 'seller' && u.id === r.owner_id))) return fail(404, 'e404');
         const s = g('action') === 'approve' ? 'approved' : g('action') === 'reject' ? 'rejected' : null; if (!s) return fail(400, 'eForbid');
-        run('UPDATE nda_requests SET status=?, decided_at=CURRENT_TIMESTAMP, decided_by=? WHERE id=?', s, u.id, r.id); return go(`/${lang}/requests`);
+        run('UPDATE nda_requests SET status=?, decided_at=CURRENT_TIMESTAMP, decided_by=? WHERE id=?', s, u.id, r.id);
+        const stAr = s === 'approved' ? 'تمت الموافقة' : 'تم الرفض';
+        const stEn = s === 'approved' ? 'Approved' : 'Rejected';
+        pushNotif(
+          r.buyer_id,
+          'nda_decision',
+          `${stAr} على طلب NDA: ${r.title_ar}`,
+          `${stEn} NDA request: ${r.title_en || r.title_ar}`,
+          s === 'approved' ? 'فُتحت لك التفاصيل وغرفة الصفقة.' : 'تم تحديث حالة طلب الاطلاع الخاص بك.',
+          s === 'approved' ? 'Confidential details and deal room are now unlocked.' : 'Your access request status was updated.',
+          s === 'approved' ? `/listings/${r.listing_id}` : `/requests`
+        );
+        return go(`/${lang}/requests`);
       }
       if (seg.length !== 1) return false;
       const buyer = u.role === 'buyer', base = 'SELECT n.id,n.status,n.message,n.created_at,l.id lid,l.title_ar,l.title_en,b.full_name,b.email,b.country FROM nda_requests n JOIN listings l ON l.id=n.listing_id JOIN users b ON b.id=n.buyer_id';
@@ -237,6 +297,7 @@ ${buyer ? '' : `<br>${t('from')}: ${esc(r.full_name)} · ${esc(dn.of(r.country) 
 <div class="acts">${buyer ? `<a href="/${lang}/listings/${r.lid}">${t('open')}</a>` : dec(r)}${r.status === 'approved' ? ` <a class="btn solid" href="/${lang}/deals/${r.id}">${esc(t('dealLink'))}</a>` : ''}</div></div>`).join('');
       return page(buyer ? t('myReq') : t('requests'), box(buyer ? t('myReq') : t('requests'), `<div class="rows">${html || `<p class="note">${t('noReq')}</p>`}</div>`, true));
     }
+
     return false;
   }
   return { handle };
