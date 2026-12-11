@@ -99,6 +99,41 @@ PRAGMA user_version=4;`);
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }
   }
+  if (db.prepare('PRAGMA user_version').get().user_version < 5) {
+    const addCol = (t, c, def) => { if (!db.prepare(`PRAGMA table_info(${t})`).all().some((r) => r.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`); };
+    db.exec('BEGIN');
+    try {
+      addCol('listings', 'admin_rating', 'REAL DEFAULT 0');
+      addCol('listings', 'admin_review_note', 'TEXT');
+      addCol('listings', 'admin_reviewed_at', 'TEXT');
+      db.exec(`
+CREATE TABLE IF NOT EXISTS notifications(
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  title_ar TEXT NOT NULL,
+  title_en TEXT NOT NULL,
+  body_ar TEXT NOT NULL,
+  body_en TEXT NOT NULL,
+  link_path TEXT NOT NULL,
+  is_read INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS listing_documents(
+  id INTEGER PRIMARY KEY,
+  listing_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  doc_type TEXT NOT NULL DEFAULT 'financial',
+  doc_url TEXT NOT NULL,
+  notes TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_read ON notifications(user_id, is_read, id DESC);
+CREATE INDEX IF NOT EXISTS idx_listing_docs ON listing_documents(listing_id);
+PRAGMA user_version=5;`);
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+  }
   const s = db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)');
   Object.entries(DEFAULT_SETTINGS).forEach(([k, v]) => s.run(k, v));
   return db;
