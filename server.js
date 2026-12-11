@@ -4,6 +4,8 @@ const { openDb, getSetting, setSetting } = require('./src/db');
 const { T, layout, home, auth, adminSettings } = require('./src/views');
 const makeAuth = require('./src/auth');
 const makeListings = require('./src/listings'), makeAdmin = require('./src/admin'), makeDeals = require('./src/deals');
+let makeMail = null;
+try { makeMail = require('./src/mail'); } catch (_) { makeMail = null; }
 
 if (fs.existsSync('.env')) for (const l of fs.readFileSync('.env', 'utf8').split('\n')) {
   const m = l.match(/^\s*([A-Z_]+)\s*=\s*(.*)\s*$/); if (m && !(m[1] in process.env)) process.env[m[1]] = m[2];
@@ -11,7 +13,7 @@ if (fs.existsSync('.env')) for (const l of fs.readFileSync('.env', 'utf8').split
 require('./src/config')(process.env);
 const PORT = +process.env.PORT || 3000, HTTPS = /^https:/.test(process.env.APP_URL || '');
 let TOKEN = process.env.ADMIN_TOKEN;
-const generated = !TOKEN && process.env.NODE_ENV !== 'production'; if (generated) TOKEN = crypto.randomBytes(16).toString('hex'); // production without ADMIN_TOKEN: legacy token page disabled
+const generated = !TOKEN && process.env.NODE_ENV !== 'production'; if (generated) TOKEN = crypto.randomBytes(16).toString('hex');
 const db = openDb(path.join(process.env.DATA_DIR || path.join(__dirname, 'data'), 'nano.db'));
 const MIME = { '.css': 'text/css', '.svg': 'image/svg+xml', '.js': 'text/javascript', '.png': 'image/png' };
 const sha = (s) => crypto.createHash('sha256').update(s).digest();
@@ -29,10 +31,41 @@ const json = (res, code, obj) => send(res, code, JSON.stringify(obj), 'applicati
 const readBody = (req) => new Promise((ok, no) => {
   let b = ''; req.on('data', (c) => { b += c; if (b.length > 10240) { no(new Error('too large')); req.destroy(); } }); req.on('end', () => ok(b));
 });
-const baseRender = (lang, p, title, body, req) => layout({ lang, path: p, title, body, footer: getSetting(db, 'footer_text'), user: req?.user, csrf: req?.csrf });
+
+const mail_ = typeof makeMail === 'function' ? makeMail(process.env) : null;
+async function notifyMail({ userId, titleAr, titleEn, bodyAr, bodyEn, linkPath }) {
+  if (!mail_ || !userId) return;
+  const u = db.prepare('SELECT email, preferred_lang FROM users WHERE id=?').get(userId);
+  if (!u?.email) return;
+  const ar = u.preferred_lang !== 'en';
+  const subject = ar ? titleAr : titleEn;
+  const text = ar ? bodyAr : bodyEn;
+  const baseUrl = (process.env.APP_URL || `http://localhost:${PORT}`).replace(/\/+$/, '');
+  const link = linkPath ? `${baseUrl}/${ar ? 'ar' : 'en'}${linkPath.startsWith('/') ? linkPath : `/${linkPath}`}` : '';
+  const body = link ? `${text}\n\n${link}` : text;
+  if (typeof mail_.sendMail === 'function') await mail_.sendMail({ to: u.email, subject, text: body });
+  else if (typeof mail_.send === 'function') await mail_.send(u.email, subject, body);
+}
+
+function getUserNotifs(userId) {
+  if (!userId) return { notifications: [], unreadCount: 0 };
+  try {
+    const notifications = db.prepare('SELECT id, type, title_ar, title_en, body_ar, body_en, link_path, is_read, created_at FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 12').all(userId);
+    const unreadCount = db.prepare('SELECT COUNT(*) n FROM notifications WHERE user_id=? AND is_read=0').get(userId)?.n || 0;
+    return { notifications, unreadCount };
+  } catch (_) {
+    return { notifications: [], unreadCount: 0 };
+  }
+}
+
+const baseRender = (lang, p, title, body, req) => {
+  const { notifications, unreadCount } = getUserNotifs(req?.user?.id);
+  return layout({ lang, path: p, title, body, footer: getSetting(db, 'footer_text'), user: req?.user, csrf: req?.csrf, notifications, unreadCount });
+};
+
 const auth_ = makeAuth(db, { send, readBody, layout, footer: () => getSetting(db, 'footer_text'), env: process.env, port: PORT });
 auth_.seedAdmin();
-const ctx_ = { send, readBody, layout, footer: () => getSetting(db, 'footer_text') };
+const ctx_ = { send, readBody, layout, footer: () => getSetting(db, 'footer_text'), notifyMail };
 const listings_ = makeListings(db, ctx_), admin_ = makeAdmin(db, ctx_), deals_ = makeDeals(db, ctx_);
 
 const server = http.createServer(async (req, res) => {
@@ -48,6 +81,11 @@ const server = http.createServer(async (req, res) => {
     if (p === '/') return send(res, 302, '', 'text/plain', { Location: /^en/i.test(req.headers['accept-language'] || '') ? '/en' : '/ar' });
     if (p === '/api/health') return json(res, 200, { ok: true, db: db.prepare('SELECT 1 v').get().v === 1 });
     if (p === '/api/settings') return json(res, 200, { footer_text: getSetting(db, 'footer_text') });
+    if (p === '/api/notifications/read' && req.method === 'POST') {
+      if (!req.user) return json(res, 401, { error: 'unauthorized' });
+      try { db.prepare('UPDATE notifications SET is_read=1 WHERE user_id=? AND is_read=0').run(req.user.id); } catch (_) {}
+      return json(res, 200, { ok: true });
+    }
     if (p === '/api/admin/settings' && req.method === 'PUT' && TOKEN) {
       if (blocked(ip)) return json(res, 429, { error: 'too many attempts' });
       if (!tokenOk(req.headers['x-admin-token'])) { noteFail(ip); return json(res, 401, { error: 'invalid token' }); }
