@@ -103,33 +103,14 @@ PRAGMA user_version=4;`);
     const addCol = (t, c, def) => { if (!db.prepare(`PRAGMA table_info(${t})`).all().some((r) => r.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`); };
     db.exec('BEGIN');
     try {
-      addCol('listings', 'admin_rating', 'REAL DEFAULT 0');
-      addCol('listings', 'admin_review_note', 'TEXT');
-      addCol('listings', 'admin_reviewed_at', 'TEXT');
-      db.exec(`
-CREATE TABLE IF NOT EXISTS notifications(
-  id INTEGER PRIMARY KEY,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  type TEXT NOT NULL,
-  title_ar TEXT NOT NULL,
-  title_en TEXT NOT NULL,
-  body_ar TEXT NOT NULL,
-  body_en TEXT NOT NULL,
-  link_path TEXT NOT NULL,
-  is_read INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS listing_documents(
-  id INTEGER PRIMARY KEY,
-  listing_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
-  title TEXT NOT NULL,
-  doc_type TEXT NOT NULL DEFAULT 'financial',
-  doc_url TEXT NOT NULL,
-  notes TEXT,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX IF NOT EXISTS idx_notifications_user_read ON notifications(user_id, is_read, id DESC);
-CREATE INDEX IF NOT EXISTS idx_listing_docs ON listing_documents(listing_id);
+      addCol('listings', 'published_at', 'TEXT'); addCol('listings', 'previous_price_egp', 'INTEGER'); addCol('listings', 'price_changed_at', 'TEXT');
+      addCol('listings', 'alerted_at', 'TEXT'); addCol('listings', 'quick_sale', 'INTEGER NOT NULL DEFAULT 0'); addCol('listings', 'installments', 'INTEGER NOT NULL DEFAULT 0'); addCol('listings', 'real_property_included', 'INTEGER NOT NULL DEFAULT 0');
+      db.exec(`UPDATE listings SET published_at=COALESCE(updated_at,created_at) WHERE status='published' AND published_at IS NULL;
+UPDATE listings SET alerted_at=published_at WHERE published_at IS NOT NULL AND alerted_at IS NULL;
+CREATE TABLE IF NOT EXISTS favorites(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, listing_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(user_id,listing_id));
+CREATE TABLE IF NOT EXISTS saved_searches(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, query TEXT NOT NULL, lang TEXT NOT NULL DEFAULT 'ar', last_notified_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS idx_saved_user ON saved_searches(user_id);
+CREATE INDEX IF NOT EXISTS idx_listings_pub ON listings(status, published_at);
 PRAGMA user_version=5;`);
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }

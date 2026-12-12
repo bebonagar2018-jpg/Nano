@@ -3,6 +3,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const COPY = {
   verify: { ar: ['أكّد بريدك الإلكتروني في نانو', 'أهلًا بك في نانو. اضغط الزر لتأكيد بريدك وتفعيل حسابك. الرابط صالح لمدة ٢٤ ساعة.', 'تأكيد البريد'],
             en: ['Confirm your email for Nano', 'Welcome to Nano. Press the button to confirm your email and activate your account. The link is valid for 24 hours.', 'Confirm email'] },
+  alert:  { ar: ['نشاط جديد يطابق بحثك في نانو', 'تم نشر نشاط جديد يطابق التنبيه الذي أنشأته. اضغط الزر لعرضه. يمكنك إدارة تنبيهاتك من حسابك.', 'عرض النشاط'],
+            en: ['A new listing matches your Nano search', 'A new listing matching your saved alert was just published. Press the button to view it. You can manage alerts from your account.', 'View listing'] },
   reset:  { ar: ['إعادة تعيين كلمة المرور في نانو', 'وصلنا طلب لإعادة تعيين كلمة مرورك. الرابط صالح لمدة ساعة. إن لم تطلب ذلك فتجاهل هذه الرسالة.', 'تعيين كلمة مرور جديدة'],
             en: ['Reset your Nano password', 'We received a request to reset your password. The link is valid for 1 hour. If you did not ask for this, ignore this email.', 'Set a new password'] },
 };
