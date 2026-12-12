@@ -21,6 +21,15 @@ nav{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
 .btn.outline{border-color:var(--soft);color:var(--white)}.btn.outline:hover{background:#ffffff14}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 
+/* Dropdown Menus */
+.nav-dd{position:relative}
+.nav-dd[open] .dd-menu{display:grid}
+.dd-btn{list-style:none;cursor:pointer;user-select:none}
+.dd-btn::-webkit-details-marker{display:none}
+.dd-menu{display:none;position:absolute;inset-inline-start:0;top:calc(100% + .45rem);min-width:220px;background:var(--white);color:var(--ink);border:1px solid var(--border);border-radius:14px;box-shadow:0 16px 36px #1f17402b;padding:.45rem;z-index:65;gap:.15rem}
+.drop-item{display:block;text-decoration:none;padding:.55rem .75rem;border-radius:9px;font-size:.92rem;font-weight:500}
+.drop-item:hover{background:var(--tint);color:var(--primary)}
+
 /* Notification Bell */
 .notif-wrap{position:relative}
 .notif-wrap[open] .notif-menu{display:block}
@@ -44,7 +53,9 @@ nav{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
 .pill{display:inline-block;background:#ffffff1a;color:var(--soft);border-radius:99px;padding:.2rem .95rem;font-size:.9rem;margin-bottom:1.2rem;border:1px solid #ffffff26}
 h1{font-size:clamp(1.9rem,4.2vw,3rem);line-height:1.35;font-weight:700;max-width:20ch}
 html[lang=en] h1{max-width:22ch;line-height:1.2}
-.lead{color:var(--soft);font-size:1.15rem;max-width:52ch;margin-block:1.2rem 2rem}
+.lead{color:var(--soft);font-size:1.15rem;max-width:52ch;margin-block:1.2rem 1.5rem}
+.hero-search{display:flex;gap:.55rem;flex-wrap:wrap;margin-bottom:1.1rem}
+.hero-search input{flex:1 1 240px;min-width:200px}
 .cta{display:flex;gap:.8rem;flex-wrap:wrap}
 .card{background:var(--white);color:var(--ink);border-radius:20px;padding:1.5rem;box-shadow:0 20px 45px #00000033,0 0 0 6px #ffffff14}
 .card-top{display:flex;justify-content:space-between;gap:1rem;font-weight:600;margin-bottom:1rem}
@@ -98,6 +109,8 @@ select{font:inherit;padding:.65rem .8rem;border:2px solid var(--soft);border-rad
 .lc-sum{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;color:#3b3366}
 .lcard dl{background:#faf8ff;border-radius:12px;padding:.15rem .75rem;border:1px solid #ede6fc}
 .lcard dl div{padding-block:.4rem;font-size:.94rem}.lcard .btn{align-self:flex-start;margin-top:auto}
+.dir-card{gap:.35rem;text-decoration:none;transition:border-color .15s ease,transform .12s ease}
+.dir-card strong{font-size:1.08rem;color:var(--ink)}
 .badge{display:inline-block;background:var(--ink);color:var(--soft);border-radius:99px;padding:.14rem .8rem;font-size:.82rem;font-weight:600}.badge.ok{background:#15803d;color:#fff}
 .trust-box,.trust-badge{background:#f7f4ff;border:1px solid #d8cdfa;border-radius:12px;padding:.8rem 1rem;margin-block:.75rem;display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
 .trust-note{font-size:.88rem;color:var(--muted);margin-top:.25rem;flex-basis:100%}
