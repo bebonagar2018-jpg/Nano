@@ -1,6 +1,8 @@
 'use strict';
-// Super-admin control panel: overview, listings moderation + rating, NDA request monitor, offers monitor, users, settings.
+// Super-admin control panel: overview, listings moderation + rating, NDA request monitor, offers monitor, users, settings, backup.
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const { getSetting, setSetting } = require('./db');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const safeEq = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -16,6 +18,8 @@ const A = {
   confirmSusp: ['إيقاف هذا الحساب؟ سيُخرج من كل الأجهزة وتختفي إعلاناته.', 'Suspend this account? It will be signed out and its listings hidden.'], revoke: ['سحب الموافقة', 'Revoke'], deal: ['غرفة الصفقة', 'Deal room'],
   buyer: ['المشتري', 'Buyer'], owner: ['المالك', 'Owner'], amount: ['المبلغ', 'Amount'], forL: ['الإعلان', 'Listing'], verified: ['مؤكَّد', 'Verified'], unverified: ['غير مؤكَّد', 'Unverified'], forbid: ['غير مسموح.', 'Not allowed.'], csrf: ['انتهت صلاحية الصفحة. حدّثها وأعد المحاولة.', 'This page expired. Reload and try again.'],
   eFooter: ['نص التذييل يجب أن يكون بين ١ و٢٠٠ حرف.', 'Footer text must be 1–200 characters.'], open: ['فتح', 'Open'],
+  backup: ['تنزيل نسخة احتياطية من قاعدة البيانات', 'Download database backup'],
+  backupHint: ['احفظ نسخة من قاعدة البيانات على جهازك قبل أي تحديث.', 'Save a database copy before deploying updates.'],
 };
 
 module.exports = function makeAdmin(db, { send: send0, readBody, layout, footer }) {
@@ -32,6 +36,16 @@ module.exports = function makeAdmin(db, { send: send0, readBody, layout, footer 
     const shell = (title, body, code = 200) => send(res, code, layout({ lang, path: p.slice(3) + url.search, title: `Nano — ${title}`, footer: footer(), user: u, csrf: req.csrf,
       body: `<section class="wrap pagebox"><h1>${t('panel')}</h1><nav class="tabs">${['overview', 'listings', 'requests', 'offers', 'users'].map((s) => `<a class="${s === sec ? 'on' : ''}" href="/${lang}/admin${s === 'overview' ? '' : '/' + s}">${t(s)}</a>`).join('')}</nav>${body}</section>` }), 'text/html; charset=utf-8');
     if (u.role !== 'admin') return send(res, 403, layout({ lang, path: p.slice(3), title: 'Nano', footer: footer(), user: u, csrf: req.csrf, body: `<section class="wrap authbox"><h1>Nano</h1><p class="err" role="alert">${t('forbid')}</p></section>` }), 'text/html; charset=utf-8');
+    if (!post && sec === 'backup') {
+      const dbPath = db.name || path.join(process.env.DATA_DIR || path.join(__dirname, '..', 'data'), 'nano.db');
+      if (!fs.existsSync(dbPath)) return shell(t('overview'), `<p class="err">${t('none')}</p>`, 404);
+      try { db.exec('PRAGMA wal_checkpoint(TRUNCATE);'); } catch (_) {}
+      audit(u, 'db.backup', 'system', 0);
+      const stamp = new Date().toISOString().slice(0, 10);
+      return send(res, 200, fs.readFileSync(dbPath), 'application/octet-stream', {
+        'Content-Disposition': `attachment; filename="nano-backup-${stamp}.db"`
+      });
+    }
     const csrf = `<input type="hidden" name="_csrf" value="${req.csrf}">`;
     let f = new URLSearchParams();
     if (post) { f = new URLSearchParams(await readBody(req)); if (!safeEq(f.get('_csrf'), req.csrf)) return shell('Nano', `<p class="err">${t('csrf')}</p>`, 403); }
@@ -84,6 +98,7 @@ ${stat(sl('pending_review'), pend, `${B}/listings?status=pending_review`)}${stat
 ${stat(`${t('requests')}: ${sl('pending')}`, R_.pending, `${B}/requests?status=pending`)}${stat(`${t('requests')}: ${sl('approved')}`, R_.approved, `${B}/requests?status=approved`)}${stat(`${t('offers')}: ${sl('submitted')}`, O_.submitted, `${B}/offers?status=submitted`)}${stat(`${t('offers')}: ${sl('accepted')}`, O_.accepted, `${B}/offers?status=accepted`)}</div>
 <h2>${t('settings')}</h2><form method="post" action="/${lang}/admin/settings">${csrf}<label>${t('footer')}<input name="footer_text" value="${esc(getSetting(db, 'footer_text'))}" maxlength="200" required dir="auto"></label>
 <label class="chk"><input type="checkbox" name="listing_approval" value="1" ${getSetting(db, 'listing_approval') === '1' ? 'checked' : ''}> ${t('approval')}</label><button class="btn solid">${t('save')}</button></form>
+<p class="note">${t('backupHint')} <a class="btn plain" href="/${lang}/admin/backup">${t('backup')}</a></p>
 <h2>${t('recent')}</h2><div class="rows">${all('SELECT a.*,u.email FROM audit_log a JOIN users u ON u.id=a.admin_id ORDER BY a.id DESC LIMIT 10').map((r) => `<div class="rowc"><span>${esc(r.action)} · ${esc(r.target_type)} #${r.target_id} ${esc(r.detail)}</span><span class="hint">${esc(r.email)} · ${esc(r.created_at.slice(0, 16))}</span></div>`).join('') || `<p class="note">${t('none')}</p>`}</div>`);
     }
     const stF = qp('status');
