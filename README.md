@@ -10,6 +10,7 @@ Brand: `#1F1740 #7054D1 #B4A0F5 #F3EFFC #FFFFFF`, IBM Plex Sans Arabic (AR) / Ro
 | 2 | Register (seller = Egypt only + governorate, buyer = any country), email confirmation, login/logout, forgot/reset password, real email via Brevo/Resend |
 | 3 | Blind listings, search & filters, listing details (blind vs revealed), NDA/access requests with approve/reject/revoke |
 | 4 | **Admin panel**, **offers & messages** after NDA approval, production hardening, Render deployment |
+| 5 | **BusinessesForSale-style browsing**: sidebar filters, sorting, badges, favorites, saved searches with email alerts, valuation tool, guides, new menus & footer |
 
 Roles: `seller` (Egypt only), `buyer` (any country), `admin` (super admin, created from `.env`).
 
@@ -69,12 +70,14 @@ Available **only** after the seller (or admin) approved that buyer’s NDA reque
 ```
 server.js            HTTP server, routing, security headers, graceful shutdown
 src/config.js        env validation (fail fast)
-src/db.js            SQLite schema + versioned, idempotent migrations (user_version 1→4)
+src/db.js            SQLite schema + versioned, idempotent migrations (user_version 1→5)
 src/auth.js          register/login/verify/reset, sessions, CSRF, super-admin seeding
 src/mail.js          console / Brevo (API) / Resend (API) emails, AR/EN templates
 src/geo.js           27 governorates + world countries (AR/EN)
 src/listings.js      feed, filters, details, seller dashboard/form, NDA requests
 src/deals.js         offers + messages (post-NDA)
+src/browse.js        results page, filters, favorites, saved searches + alerts, valuation tool, guides
+src/icons.js         sector icons used as blind-safe thumbnails
 src/admin.js         admin panel
 src/views.js         layout, home, header/footer
 public/              css, js (register.js, app.js), logo
@@ -98,5 +101,20 @@ Database safety: migrations run in a transaction, check columns before `ALTER TA
 ## Security notes
 scrypt password hashing · HttpOnly + SameSite cookies (+Secure/HSTS on HTTPS) · CSRF token on every POST · login/register/reset rate limiting · generic responses on forgot-password · blind-listing enforcement on the server (public pages only use a teaser shape; name/phone/emails/links rejected in public fields) · all output HTML-escaped · CSP without inline scripts.
 
+## Phase 5 — browsing like BusinessesForSale
+**Results page** `/ar/listings` · `/en/listings` (public)
+- Sidebar filters: keyword, sector, governorate, **price / revenue / net profit min–max**, *disclosed only*, leased / owned premises, includes real property, **quick sale**, **owner installments**, owner-managed vs runs-without-owner, **listing age** (3/14/30/90 days). Toggle filters show live counts.
+- Sorting: newest, price, revenue, net profit (empty values always last). 12 / 24 / 48 per page. "Showing 1–12 of N".
+- Cards: sector icon thumbnail, **New** and **Price reduced** badges, feature chips, price/revenue/profit **ranges**, Save (★) button.
+- Min/max use the same bands that are displayed (a filter can never reveal a number more precisely than the page does). Old `?price=` links still work.
+- Net profit is now shown publicly **as a range** (like revenue and price). Exact figures stay private.
+
+**Buyers**: ☆ Save listings → `/saved`; **email alerts** for any search (button on the results page) → `/alerts` (max 10). An alert email is sent **once per listing**, when it is published (by the seller, or approved by the admin).
+**Everyone**: `/valuation` indicative price range (multiples adapted from published small-business deal averages and Egypt's interest rates — not an appraisal), `/guides` (how it works, buyer safety, seller safety, prepare your documents).
+**Menus**: Buy · Sell · Valuation · Guides dropdowns (role-aware), footer columns; the mandatory footer line is unchanged and still editable from the admin panel. Home page has a quick search and sector tiles.
+**Sellers** get three new checkboxes (quick sale, installments, includes real property); lowering the price sets the *Price reduced* badge for 30 days.
+
+Migration v5 is additive and idempotent (new columns, `favorites`, `saved_searches`; old published listings get `published_at` and are *not* re-alerted). Back up `nano.db` before the first deploy anyway.
+
 ## Known limits / next steps
-Single instance only (SQLite + in-memory rate limits) · no file/document uploads yet · no email notifications for offers/messages · NDA is a simple electronic acknowledgement, not a lawyer-reviewed contract · seller edits after approval are not re-reviewed · SMTP not implemented (Brevo/Resend use their HTTP APIs).
+Single instance only (SQLite + in-memory rate limits) · no file/document uploads or listing photos yet (sector icons are used) · no email notifications for offers/messages · NDA is a simple electronic acknowledgement, not a lawyer-reviewed contract · seller edits after approval are not re-reviewed · SMTP not implemented (Brevo/Resend use their HTTP APIs).
