@@ -64,10 +64,10 @@ function renderBell(lang, t, notifications = [], unreadCount = 0) {
 
 function renderDropdown(lang, label, links = []) {
   const menuItems = links.map(([href, text]) => `<a class="drop-item" href="/${lang}${href}">${esc(text)}</a>`).join('');
-  return `<details class="nav-dd">
-<summary class="navl dd-btn">${esc(label)} ▾</summary>
-<div class="dd-menu">${menuItems}</div>
-</details>`;
+  return `<div class="nav-dd">
+<button type="button" class="navl dd-btn" aria-expanded="false">${esc(label)} ▾</button>
+<div class="dd-menu" role="menu">${menuItems}</div>
+</div>`;
 }
 
 function layout(opts) {
