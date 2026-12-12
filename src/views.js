@@ -17,6 +17,8 @@ const T = {
     loginTitle: 'تسجيل الدخول', regTitle: 'إنشاء حساب', haveAcc: 'لديك حساب؟', noAcc: 'ليس لديك حساب؟',
     notifTitle: 'الإشعارات', noNotifs: 'لا توجد إشعارات جديدة حالياً.', markRead: 'تحديد الكل كمقروء',
     verifiedBadge: 'موثّق من نانو', unverifiedBadge: 'قيد المراجعة',
+    navHome: 'الرئيسية', navBusinesses: 'المشاريع', navFranchises: 'الفرانشايز', navSelling: 'البيع', navValuation: 'التقييم', navResources: 'الموارد',
+    sellCtaTop: 'اعرض مشروعك للبيع',
   },
   en: {
     dir: 'ltr', name: 'Nano', other: 'العربية', login: 'Log in', register: 'Create account',
@@ -33,6 +35,8 @@ const T = {
     loginTitle: 'Log in', regTitle: 'Create account', haveAcc: 'Already have an account?', noAcc: "Don't have an account?",
     notifTitle: 'Notifications', noNotifs: 'No new notifications right now.', markRead: 'Mark all as read',
     verifiedBadge: 'Verified by Nano', unverifiedBadge: 'Under review',
+    navHome: 'Home', navBusinesses: 'Businesses', navFranchises: 'Franchises', navSelling: 'Selling', navValuation: 'Valuation', navResources: 'Resources',
+    sellCtaTop: 'Sell Your Business',
   },
 };
 
@@ -58,14 +62,49 @@ function renderBell(lang, t, notifications = [], unreadCount = 0) {
 </details>`;
 }
 
+function renderDropdown(lang, label, links = []) {
+  const menuItems = links.map(([href, text]) => `<a class="drop-item" href="/${lang}${href}">${esc(text)}</a>`).join('');
+  return `<details class="nav-dd">
+<summary class="navl dd-btn">${esc(label)} ▾</summary>
+<div class="dd-menu">${menuItems}</div>
+</details>`;
+}
+
 function layout(opts) {
   const { lang, path, title, body, footer, user, csrf, notifications, unreadCount } = opts;
   const t = T[lang] || T.ar, other = lang === 'ar' ? 'en' : 'ar', ar = lang === 'ar';
-  const links = [[`/${lang}/listings`, ar ? 'الإعلانات' : 'Listings']];
-  if (user?.role === 'seller') links.push([`/${lang}/seller/listings`, ar ? 'إعلاناتي' : 'My listings'], [`/${lang}/requests`, ar ? 'الطلبات' : 'Requests']);
-  if (user?.role === 'buyer') links.push([`/${lang}/requests`, ar ? 'طلباتي' : 'My requests']);
-  if (user?.role === 'admin') links.push([`/${lang}/admin`, ar ? 'لوحة التحكم' : 'Admin panel']);
-  const navLinks = links.map(([h, l]) => `<a class="navl" href="${h}">${l}</a>`).join('');
+
+  const bizMenu = ar
+    ? [['/listings', 'شراء مشروع قائم'], ['/m-and-a-vault', 'فرص كبرى واستحواذ'], ['/sectors', 'تصفح حسب القطاع'], ['/locations', 'تصفح حسب المحافظة'], ['/register', 'التسجيل كمشتري']]
+    : [['/listings', 'Buy a Business'], ['/m-and-a-vault', 'M&A Vault: High Value'], ['/sectors', 'Browse by Sector'], ['/locations', 'Browse by Location'], ['/register', 'Register as a Buyer']];
+
+  const franMenu = ar
+    ? [['/listings?q=فرانشايز', 'فرص فرانشايز'], ['/listings?q=امتياز', 'إعادة بيع امتياز'], ['/seller/listings/new', 'الإعلان عن فرانشايز']]
+    : [['/listings?q=franchise', 'Buy a Franchise'], ['/listings?q=resale', 'Buy a Franchise Resale'], ['/seller/listings/new', 'Advertise a Franchise']];
+
+  const sellMenu = ar
+    ? [['/seller/listings/new', 'اعرض مشروعك للبيع'], ['/seller/listings', 'إدارة إعلاناتي'], ['/requests', 'طلبات الاطلاع والـ NDA'], ['/valuation', 'تقييم قيمة المشروع']]
+    : [['/seller/listings/new', 'Sell Your Business'], ['/seller/listings', 'My Listings'], ['/requests', 'NDA & Access Requests'], ['/valuation', 'Business Valuation']];
+
+  const resMenu = ar
+    ? [['/guides', 'أدلة بيع وشراء المشاريع'], ['/valuation', 'أداة ومؤشرات التقييم'], ['/faqs', 'الأسئلة الشائعة']]
+    : [['/guides', 'Business Guides'], ['/valuation', 'Valuation Guide'], ['/faqs', 'FAQs']];
+
+  const roleLinks = [];
+  if (user?.role === 'seller') roleLinks.push([`/${lang}/seller/listings`, ar ? 'إعلاناتي' : 'My listings'], [`/${lang}/requests`, ar ? 'الطلبات' : 'Requests']);
+  if (user?.role === 'buyer') roleLinks.push([`/${lang}/requests`, ar ? 'طلباتي' : 'My requests']);
+  if (user?.role === 'admin') roleLinks.push([`/${lang}/admin`, ar ? 'لوحة التحكم' : 'Admin panel']);
+
+  const navHtml = [
+    `<a class="navl" href="/${lang}">${esc(t.navHome)}</a>`,
+    renderDropdown(lang, t.navBusinesses, bizMenu),
+    renderDropdown(lang, t.navFranchises, franMenu),
+    renderDropdown(lang, t.navSelling, sellMenu),
+    `<a class="navl" href="/${lang}/valuation">${esc(t.navValuation)}</a>`,
+    renderDropdown(lang, t.navResources, resMenu),
+    ...roleLinks.map(([h, l]) => `<a class="navl" href="${h}">${esc(l)}</a>`),
+  ].join('');
+
   const bellHtml = user ? renderBell(lang, t, notifications, unreadCount) : '';
 
   return `<!doctype html><html lang="${lang}" dir="${t.dir}"><head><meta charset="utf-8">
@@ -76,8 +115,8 @@ function layout(opts) {
 <link rel="stylesheet" href="/static/css/style.css"></head><body>
 <header class="top"><div class="wrap bar">
 <a class="brand" href="/${lang}"><img src="/static/img/logo.svg" alt="" width="32" height="32"><span>${t.name}</span></a>
-<nav>${navLinks}<a class="lang" href="/${other}${path}" hreflang="${other}">${t.other}</a>${bellHtml}
-${user ? `<a class="btn ghost" href="/${lang}/account">${lang === 'ar' ? 'حسابي' : 'My account'}</a><form class="inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="${csrf}"><input type="hidden" name="lang" value="${lang}"><button class="linkbtn">${lang === 'ar' ? 'تسجيل الخروج' : 'Log out'}</button></form>` : `<a class="btn ghost" href="/${lang}/login">${t.login}</a><a class="btn solid" href="/${lang}/register">${t.register}</a>`}</nav></div></header>
+<nav>${navHtml}<a class="lang" href="/${other}${path}" hreflang="${other}">${t.other}</a>${bellHtml}
+${user ? `<a class="btn ghost" href="/${lang}/account">${lang === 'ar' ? 'حسابي' : 'My account'}</a><form class="inline" method="post" action="/logout"><input type="hidden" name="_csrf" value="${csrf}"><input type="hidden" name="lang" value="${lang}"><button class="linkbtn">${lang === 'ar' ? 'تسجيل الخروج' : 'Log out'}</button></form>` : `<a class="btn ghost" href="/${lang}/login">${t.login}</a><a class="btn solid" href="/${lang}/register">${t.sellCtaTop}</a>`}</nav></div></header>
 <main>${body}</main>
 <footer class="foot"><div class="wrap" dir="ltr">${esc(footer)}</div></footer><script src="/static/js/app.js" defer></script></body></html>`;
 }
@@ -93,10 +132,83 @@ function adminScoreBadge(lang, listing = {}) {
   return `<div class="${cls}"><span>${esc(label)}</span>${stars ? `<strong>${esc(stars)}</strong>` : ''}${note}</div>`;
 }
 
+function directoryPage(lang, mode, items = []) {
+  const ar = lang === 'ar';
+  const isSec = mode === 'sectors';
+  const heading = isSec ? (ar ? 'تصفح الفرص حسب القطاع' : 'Browse Opportunities by Sector') : (ar ? 'تصفح الفرص حسب المحافظة' : 'Browse Opportunities by Governorate');
+  const sub = isSec
+    ? (ar ? 'اختر قطاعًا تجاريًا لعرض المشاريع المتاحة فيه.' : 'Select a business sector to view active opportunities.')
+    : (ar ? 'اختر محافظة لعرض الفرص القائمة بها.' : 'Select a governorate to view active opportunities.');
+  const cards = items.map((it) => {
+    const href = isSec ? `/${lang}/listings?cat=${encodeURIComponent(it.id)}` : `/${lang}/listings?gov=${encodeURIComponent(it.id)}`;
+    const count = Number(it.count || 0);
+    return `<a class="lcard dir-card" href="${href}"><strong>${esc(it.label)}</strong><span class="lc-meta">${count} ${ar ? 'إعلان منشور' : 'published'}</span></a>`;
+  }).join('');
+  return `<section class="wrap pagebox"><h1>${esc(heading)}</h1><p class="lead2">${esc(sub)}</p><div class="grid">${cards || `<p class="note">${ar ? 'لا توجد عناصر متاحة حالياً.' : 'No items available right now.'}</p>`}</div></section>`;
+}
+
+function guidesPage(lang) {
+  const ar = lang === 'ar';
+  const title = ar ? 'أدلة البيع والشراء وتقييم المشاريع' : 'Buying, Selling & Valuation Guides';
+  const lead = ar
+    ? 'خطوات عملية لتقييم مشروعك أو دراسة فرصة قائمة قبل طلب غرفة البيانات وتقديم العروض.'
+    : 'Practical steps for valuing a business or reviewing an active opportunity before requesting data room access.';
+  const sections = ar
+    ? [
+        ['تقييم المشاريع القائمة', 'قارن صافي الربح السنوي واستقرار التدفقات النقدية وسنوات التشغيل مع السعر المطلوب، وراجع جاهزية الفريق التشغيلي.'],
+        ['تجهيز غرفة البيانات السرية', 'أرفق القوائم المالية والسجل التجاري والبطاقة الضريبية وبيانات المقر أو الإيجار ليطلع عليها المشترون المعتمدون بعد الـ NDA.'],
+        ['التفاوض وإتمام الصفقة بأمان', 'حافظ على سرية الهوية في البيانات العامة، والتزم بالتواصل داخل غرفة الصفقة، وأبرم العقود مع محاميك ومحاسبك.'],
+      ]
+    : [
+        ['Valuing Existing Businesses', 'Compare annual net profit, cash flow consistency, operating years, and team readiness against the asking price.'],
+        ['Preparing the Data Room', 'Upload financial statements, commercial register, tax card, and premises details for NDA-approved buyers.'],
+        ['Negotiating & Closing Safely', 'Keep public listings blind, keep deal messages inside the deal room, and close with your legal and accounting advisors.'],
+      ];
+  return `<section class="wrap pagebox"><h1>${esc(title)}</h1><p class="lead2">${esc(lead)}</p><div class="cols">${sections.map(([h, p]) => `<div class="lcard"><h3>${esc(h)}</h3><p class="lc-sum">${esc(p)}</p></div>`).join('')}</div><p style="margin-top:1.5rem"><a class="btn solid" href="/${lang}/listings">${ar ? 'استعرض الفرص' : 'Browse Listings'}</a> <a class="btn plain" href="/${lang}/seller/listings/new">${ar ? 'اعرض مشروعك' : 'Sell Your Business'}</a></p></section>`;
+}
+
+function valuationPage(lang) {
+  const ar = lang === 'ar';
+  const title = ar ? 'تقييم قيمة المشروع التجاري' : 'Business Valuation Guide';
+  const lead = ar
+    ? 'كيف تُقدّر القيمة العادلة لنشاط قائم؟ يعتمد التقييم المبدئي عادة على صافي الربح السنوي أو التدفق النقدي، ومدة التشغيل، وحالة الأصول والعقود.'
+    : 'How is an existing business valued? Initial valuation typically weighs annual net profit or cash flow, operating history, assets, and lease stability.';
+  const points = ar
+    ? [
+        ['مضاعف صافي الربح والتدفق النقدي', 'يختلف المضاعف حسب القطاع وحجم النشاط واستقرار الأرباح خلال السنوات الأخيرة.'],
+        ['الأصول والمخزون والملكية الفكرية', 'احتسب القيمة الفعلية للمعدات والتجهيزات والمخزون القابل للبيع والهوية أو العقود السارية.'],
+        ['اعتماد التقييم والمراجعة في نانو', 'تقوم الإدارة بمراجعة الإعلانات وتقييمها وتوثيقها قبل النشر لرفع مستوى الثقة للمشترين.'],
+      ]
+    : [
+        ['Profit & Cash Flow Multiples', 'Multiples vary by sector, scale, and earnings consistency over recent years.'],
+        ['Assets, Stock & Goodwill', 'Account for equipment, inventory, active contracts, and operational goodwill.'],
+        ['Nano Review & Trust Scoring', 'Listings undergo admin review and rating before publication to support buyer confidence.'],
+      ];
+  return `<section class="wrap pagebox"><h1>${esc(title)}</h1><p class="lead2">${esc(lead)}</p><div class="cols">${points.map(([h, p]) => `<div class="lcard"><h3>${esc(h)}</h3><p class="lc-sum">${esc(p)}</p></div>`).join('')}</div><p style="margin-top:1.5rem"><a class="btn solid" href="/${lang}/seller/listings/new">${ar ? 'ابدأ بإضافة مشروعك' : 'List Your Business'}</a> <a class="btn plain" href="/${lang}/listings">${ar ? 'تصفح الفرص' : 'View Listings'}</a></p></section>`;
+}
+
+function faqsPage(lang) {
+  const ar = lang === 'ar';
+  const title = ar ? 'الأسئلة الشائعة' : 'Frequently Asked Questions';
+  const faqs = ar
+    ? [
+        ['هل يظهر اسم مشروعي للعامة في الإعلان؟', 'لا؛ الإعلان العام يوضح القطاع والمحافظة والأرقام الأساسية فقط لحماية سرية نشاطك.'],
+        ['كيف يطّلع المشتري على التفاصيل السرية؟', 'بعد موافقته على اتفاقية السرية (NDA) وإرسال طلب الاطلاع، وموافقتك أنت كمالك للإعلان.'],
+        ['هل تتدخل نانو في تحصيل الأموال؟', 'لا؛ نانو يوفّر بيئة عرض وطلب وغرفة بيانات وصفقات، ويتم إتمام التعاقد والتحويل بين الطرفين ومختصيهما.'],
+      ]
+    : [
+        ['Is my business name shown publicly?', 'No; public listings show the sector, location, and key figures while keeping your business identity confidential.'],
+        ['How does a buyer access confidential details?', 'Only after signing the NDA, submitting an access request, and receiving your approval as the listing owner.'],
+        ['Does Nano hold deal funds?', 'No; Nano provides listing discovery, NDA access requests, data room, and deal negotiation while parties close directly.'],
+      ];
+  return `<section class="wrap pagebox"><h1>${esc(title)}</h1><div class="rows">${faqs.map(([q, a]) => `<div class="rowc"><div><strong>${esc(q)}</strong><p class="dsum">${esc(a)}</p></div></div>`).join('')}</div></section>`;
+}
+
 function home(lang) {
-  const t = T[lang] || T.ar;
+  const t = T[lang] || T.ar, ar = lang === 'ar';
   return `<section class="hero"><div class="wrap hero-grid"><div>
 <span class="pill">${t.status}</span><h1>${t.h1}</h1><p class="lead">${t.lead}</p>
+<form class="hero-search" method="get" action="/${lang}/listings"><input name="q" placeholder="${ar ? 'ابحث عن نشاط أو قطاع أو كلمة مفتاحية...' : 'Search business, sector, or keyword...'}"><button class="btn solid lg">${ar ? 'بحث' : 'Search'}</button><a class="btn outline lg" href="/${lang}/listings">${ar ? 'بحث متقدم' : 'Advanced'}</a></form>
 <div class="cta"><a class="btn solid lg" href="/${lang}/register">${t.register}</a><a class="btn outline lg" href="/${lang}/login">${t.login}</a></div></div>
 <aside class="card" aria-label="${t.cardTag}"><div class="card-top"><span>${t.cardSector}</span><em>${t.cardTag}</em></div>
 <div class="redact" role="img" aria-label="${t.cardHidden}"><span>${t.cardHidden}</span></div>
@@ -121,4 +233,4 @@ function adminSettings(footer, msg) {
 <button class="btn solid lg">حفظ التغييرات</button></form></section>`;
 }
 
-module.exports = { T, layout, home, auth, adminSettings, adminScoreBadge };
+module.exports = { T, layout, home, auth, adminSettings, adminScoreBadge, directoryPage, guidesPage, valuationPage, faqsPage };
