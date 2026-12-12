@@ -32,3 +32,48 @@ document.addEventListener('submit', function (e) {
     }
   });
 })();
+
+(function () {
+  var dropdowns = Array.prototype.slice.call(document.querySelectorAll('.nav-dd'));
+  if (!dropdowns.length) return;
+
+  function closeAll(except) {
+    dropdowns.forEach(function (dd) {
+      if (dd !== except) {
+        dd.classList.remove('open');
+        var btn = dd.querySelector('.dd-btn');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+
+  dropdowns.forEach(function (dd) {
+    var btn = dd.querySelector('.dd-btn');
+    if (!btn) return;
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      var isOpen = dd.classList.contains('open');
+      closeAll(dd);
+      if (!isOpen) {
+        dd.classList.add('open');
+        btn.setAttribute('aria-expanded', 'true');
+      } else {
+        dd.classList.remove('open');
+        btn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  });
+
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('.nav-dd')) {
+      closeAll(null);
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      closeAll(null);
+    }
+  });
+})();
