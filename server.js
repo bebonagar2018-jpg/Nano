@@ -3,16 +3,16 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const { openDb, getSetting, setSetting } = require('./src/db');
 const { T, layout, home, auth, adminSettings } = require('./src/views');
 const makeAuth = require('./src/auth');
-const makeListings = require('./src/listings'), makeAdmin = require('./src/admin'), makeDeals = require('./src/deals'), makeBrowse = require('./src/browse');
+const makeListings = require('./src/listings'), makeAdmin = require('./src/admin'), makeDeals = require('./src/deals'), makeBrowse = require('./src/browse'), makeNotify = require('./src/notify'), makeFiles = require('./src/files'), makePurchases = require('./src/purchases');
 
 if (fs.existsSync('.env')) for (const l of fs.readFileSync('.env', 'utf8').split('\n')) {
   const m = l.match(/^\s*([A-Z_]+)\s*=\s*(.*)\s*$/); if (m && !(m[1] in process.env)) process.env[m[1]] = m[2];
 }
 require('./src/config')(process.env);
-const PORT = +process.env.PORT || 3000, HTTPS = /^https:/.test(process.env.APP_URL || '');
+const DATA_ROOT = process.env.DATA_DIR || path.join(__dirname, 'data'), PORT = +process.env.PORT || 3000, HTTPS = /^https:/.test(process.env.APP_URL || '');
 let TOKEN = process.env.ADMIN_TOKEN;
 const generated = !TOKEN && process.env.NODE_ENV !== 'production'; if (generated) TOKEN = crypto.randomBytes(16).toString('hex'); // production without ADMIN_TOKEN: legacy token page disabled
-const db = openDb(path.join(process.env.DATA_DIR || path.join(__dirname, 'data'), 'nano.db'));
+const db = openDb(path.join(DATA_ROOT, 'nano.db'));
 const MIME = { '.css': 'text/css', '.svg': 'image/svg+xml', '.js': 'text/javascript', '.png': 'image/png' };
 const sha = (s) => crypto.createHash('sha256').update(s).digest();
 const tokenOk = (t) => !!TOKEN && typeof t === 'string' && crypto.timingSafeEqual(sha(t), sha(TOKEN));
@@ -32,7 +32,9 @@ const readBody = (req) => new Promise((ok, no) => {
 const baseRender = (lang, p, title, body, req) => layout({ lang, path: p, title, body, footer: getSetting(db, 'footer_text'), user: req?.user, csrf: req?.csrf });
 const auth_ = makeAuth(db, { send, readBody, layout, footer: () => getSetting(db, 'footer_text'), env: process.env, port: PORT });
 auth_.seedAdmin();
-const hooks = { onPublish() {} }, ctx_ = { send, readBody, layout, footer: () => getSetting(db, 'footer_text'), hooks };
+const hooks = { onPublish() {}, onSubmit() {} }, notify_ = makeNotify(db, process.env, PORT), ctx_ = { send, readBody, layout, footer: () => getSetting(db, 'footer_text'), hooks, notify: notify_ };
+ctx_.files = makeFiles(db, { ...ctx_, dataDir: DATA_ROOT }); ctx_.purchases = makePurchases(db, ctx_);
+hooks.onSubmit = (id) => notify_.admins('listing_submitted_admin', `/ar/admin/listings/${id}`, db.prepare('SELECT title_ar FROM listings WHERE id=?').get(id)?.title_ar || '');
 const listings_ = makeListings(db, ctx_), admin_ = makeAdmin(db, ctx_), deals_ = makeDeals(db, ctx_), browse_ = makeBrowse(db, { ...ctx_, env: process.env, port: PORT, lh: listings_ });
 
 const server = http.createServer(async (req, res) => {
@@ -67,6 +69,8 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, render('ar', '/admin/settings', 'إعدادات النظام', adminSettings(getSetting(db, 'footer_text'), msg)));
     }
     if (await auth_.handle(req, res, url, p, ip)) return;
+    if (await ctx_.files.handle(req, res, url, p, ip)) return;
+    if (await ctx_.purchases.handle(req, res, url, p, ip)) return;
     if (await browse_.handle(req, res, url, p, ip)) return;
     if (await listings_.handle(req, res, url, p, ip)) return;
     if (await deals_.handle(req, res, url, p, ip)) return;

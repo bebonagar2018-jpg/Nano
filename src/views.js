@@ -37,10 +37,10 @@ function layout({ lang, path, title, body, footer, user, csrf }) {
   const t = T[lang], other = lang === 'ar' ? 'en' : 'ar', ar = lang === 'ar';
   const L2 = (h, a, e) => [h, ar ? a : e], role = user?.role;
   const buy = [L2(`/${lang}/listings`, 'تصفّح الأنشطة', 'Browse businesses')];
-  if (role === 'buyer') buy.push(L2(`/${lang}/saved`, 'الإعلانات المحفوظة', 'Saved listings'), L2(`/${lang}/alerts`, 'تنبيهاتي', 'My alerts'), L2(`/${lang}/requests`, 'طلباتي', 'My requests'));
+  if (role === 'buyer') buy.push(L2(`/${lang}/saved`, 'الإعلانات المحفوظة', 'Saved listings'), L2(`/${lang}/alerts`, 'تنبيهاتي', 'My alerts'), L2(`/${lang}/requests`, 'طلبات الاطلاع', 'Access requests'), L2(`/${lang}/purchases`, 'طلبات الشراء', 'Purchase requests'));
   if (!user) buy.push(L2(`/${lang}/register`, 'سجّل كمشتري', 'Register as a buyer'));
   const sell = [L2(role === 'seller' ? `/${lang}/seller/listings/new` : `/${lang}/register`, 'أضف إعلانًا', 'Create a listing')];
-  if (role === 'seller') sell.push(L2(`/${lang}/seller/listings`, 'إعلاناتي', 'My listings'), L2(`/${lang}/requests`, 'طلبات الاطلاع', 'Access requests'));
+  if (role === 'seller') sell.push(L2(`/${lang}/seller/listings`, 'إعلاناتي', 'My listings'), L2(`/${lang}/requests`, 'طلبات الاطلاع', 'Access requests'), L2(`/${lang}/purchases`, 'طلبات الشراء', 'Purchase requests'));
   sell.push(L2(`/${lang}/guides/prepare-documents`, 'جهّز مستنداتك', 'Prepare your documents'));
   const guides = [L2(`/${lang}/guides/how-it-works`, 'كيف تعمل نانو', 'How Nano works'), L2(`/${lang}/guides/buyer-safety`, 'أمان المشتري', 'Buyer safety'), L2(`/${lang}/guides/seller-safety`, 'أمان البائع', 'Seller safety'), L2(`/${lang}/guides`, 'كل الأدلة', 'All guides')];
   const dd = (label, items) => `<details class="dd"><summary>${label}</summary><div class="dd-menu">${items.map(([h, l]) => `<a href="${h}">${l}</a>`).join('')}</div></details>`;

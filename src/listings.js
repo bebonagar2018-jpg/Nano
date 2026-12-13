@@ -11,6 +11,7 @@ const LEGAL = { sole_proprietorship: ['منشأة فردية', 'Sole proprietors
 const PREM = { owned: ['ملك', 'Owned'], leased: ['إيجار', 'Leased'], none: ['بدون مقر', 'No premises'] };
 const STATUS = { draft: ['مسودة', 'Draft'], published: ['منشور', 'Published'], sold: ['تم البيع', 'Sold'], archived: ['مؤرشف', 'Archived'], pending_review: ['قيد المراجعة', 'In review'] };
 const REQ = { pending: ['قيد المراجعة', 'Pending'], approved: ['تمت الموافقة', 'Approved'], rejected: ['مرفوض', 'Rejected'] };
+const RATING = { expensive: ['غالي', 'Overpriced'], bargain: ['لقطة', 'Bargain'], underpriced: ['يُباع بأقل من ثمنه', 'Selling below its value'], fair: ['سعر عادل', 'Fair price'] };
 const PRICE = [250e3, 1e6, 5e6, 20e6], REVENUE = [500e3, 2e6, 10e6, 50e6], PROFIT = [100e3, 300e3, 1e6, 5e6];
 
 const L = { // [ar, en]
@@ -34,7 +35,9 @@ const L = { // [ar, en]
   owner: ['هذا إعلانك. تراه كاملًا، والجمهور يرى النسخة السرية.', 'This is your listing. You see everything; the public sees the blind version.'], admin: ['عرض المدير: كل التفاصيل ظاهرة.', 'Admin view: all details visible.'],
   dealLink: ['العروض والرسائل', 'Offers & messages'], profit: ['صافي الربح السنوي (نطاق)', 'Annual net profit (range)'], quick: ['بيع سريع', 'Quick sale'], inst: ['تقسيط من المالك', 'Owner installments'], prop: ['يشمل عقارًا', 'Includes real property'], edit: ['تعديل', 'Edit'], preview: ['معاينة كما يراه الجمهور', 'Preview as the public sees it'], draftNote: ['هذا الإعلان غير منشور.', 'This listing is not published.'],
   newL: ['إعلان جديد', 'New listing'], editL: ['تعديل الإعلان', 'Edit listing'], none2: ['لا توجد إعلانات بعد.', 'No listings yet.'], reqCount: ['طلب معلّق', 'pending'],
-  publish: ['نشر', 'Publish'], unpublish: ['إلغاء النشر', 'Unpublish'], sold: ['تم البيع', 'Mark sold'], archive: ['أرشفة', 'Archive'],
+  publish: ['إرسال للمراجعة', 'Submit for review'], filesBtn: ['الملفات', 'Files'], purchN: ['طلب شراء', 'purchase request(s)'], demo: ['بيانات تجريبية', 'Demo data'], ratingT: ['تقييم نانو للسعر', 'Nano price rating'],
+  address: ['العنوان التفصيلي للنشاط', 'Detailed business address'], mapUrl: ['رابط الموقع على الخريطة (اختياري)', 'Map link (optional)'], social: ['حسابات السوشيال ميديا (رابط في كل سطر، حتى ٥)', 'Social media accounts (one link per line, up to 5)'], assetsL: ['الأصول التي ستُباع مع النشاط', 'Assets included in the sale'], docs: ['المستندات والصور', 'Documents and photos'],
+  eLinks: ['الروابط يجب أن تبدأ بـ http:// أو https://', 'Links must start with http:// or https://'], unpublish: ['إلغاء النشر', 'Unpublish'], sold: ['تم البيع', 'Mark sold'], archive: ['أرشفة', 'Archive'],
   pub: ['البيانات العامة (تظهر للجميع)', 'Public details (visible to everyone)'], priv: ['البيانات السرية (تُكشف فقط بموافقتك)', 'Private details (revealed only with your approval)'],
   warn: ['لا تكتب اسم النشاط أو هاتفًا أو بريدًا أو رابطًا في الحقول العامة. الأرقام تظهر للجمهور كنطاقات فقط.', 'Do not write the business name, phone, email or link in public fields. Figures are shown publicly as ranges only.'],
   titleAr: ['عنوان عام بالعربية', 'Public title (Arabic)'], titleEn: ['عنوان عام بالإنجليزية (اختياري)', 'Public title (English, optional)'], sumAr: ['ملخص عام بالعربية', 'Public summary (Arabic)'], sumEn: ['ملخص عام بالإنجليزية (اختياري)', 'Public summary (English, optional)'],
@@ -48,7 +51,7 @@ const L = { // [ar, en]
   eForbid: ['غير مسموح لهذا الحساب.', 'Not allowed for this account.'], eNda: ['يجب الموافقة على اتفاقية السرية.', 'You must agree to the NDA.'], eCsrf: ['انتهت صلاحية الصفحة. حدّثها وأعد المحاولة.', 'This page expired. Reload and try again.'], e404: ['غير موجود.', 'Not found.'],
 };
 
-module.exports = function makeListings(db, { send: send0, readBody, layout, footer, hooks = { onPublish() {} } }) {
+module.exports = function makeListings(db, { send: send0, readBody, layout, footer, hooks = { onPublish() {}, onSubmit() {} }, files, purchases }) {
   const send = (...a) => (send0(...a), true);
   const q = (sql, ...a) => db.prepare(sql).get(...a), all = (sql, ...a) => db.prepare(sql).all(...a), run = (sql, ...a) => db.prepare(sql).run(...a);
   const tr = (lang) => (k) => L[k][lang === 'ar' ? 0 : 1];
@@ -67,7 +70,7 @@ module.exports = function makeListings(db, { send: send0, readBody, layout, foot
   // The ONLY shape that ever reaches a public/blind view. No name, phone, exact figures or owner identity.
   const teaser = (r, lang) => ({ id: r.id, title: (lang === 'en' && r.title_en) || r.title_ar, summary: (lang === 'en' && r.description_en) || r.description_ar || '',
     sector: lang === 'ar' ? r.name_ar : r.name_en, gov: govName(r.governorate, lang), price: range(r.asking_price_egp, PRICE, lang), revenue: range(r.annual_revenue_egp, REVENUE, lang), profit: range(r.annual_net_profit_egp, PROFIT, lang),
-    years: yearsLbl(r.years_operating, lang), deal: pick(DEAL, r.deal_type, lang) });
+    years: yearsLbl(r.years_operating, lang), deal: pick(DEAL, r.deal_type, lang), rating: r.price_rating || null, ratingNote: r.rating_note || '', demo: !!r.is_demo });
 
   const isStaff = (u) => u?.role === 'admin';
   const canManage = (u, r) => u && (isStaff(u) || (u.role === 'seller' && u.id === r.owner_id));
@@ -125,9 +128,13 @@ module.exports = function makeListings(db, { send: send0, readBody, layout, foot
       const pubRows = row('sector', esc(c.sector)) + row('location', esc(c.gov)) + row('deal', esc(c.deal)) + row('years', esc(c.years)) + row('price', esc(c.price)) + row('revenue', esc(c.revenue)) + row('profit', esc(c.profit));
       const privRows = reveal ? row('name', esc(r.business_name)) + row('phone', `<span dir="ltr">${esc(r.contact_phone)}</span>`) + row('price', money(r.asking_price_egp, lang)) + row('revenue', money(r.annual_revenue_egp, lang)) + row('net', money(r.annual_net_profit_egp, lang))
         + row('employees', r.employees_count ?? '—') + row('legal', r.legal_form ? pick(LEGAL, r.legal_form, lang) : '—') + row('register', yn(r.has_commercial_register)) + row('tax', yn(r.has_tax_card)) + row('premises', r.premises_tenure ? pick(PREM, r.premises_tenure, lang) : '—')
-        + row('ownerDep', yn(r.owner_dependent)) + row('reason', esc(r.reason_for_sale || '—')) : '';
-      const body = `${bar}<div class="detail"><div><span class="badge ${reveal ? 'ok' : ''}">${reveal ? t('revealed') : t('blind')}</span><h2 class="dtitle">${esc(c.title)}</h2><p class="dsum">${esc(c.summary)}</p>
-<dl class="facts">${reveal ? privRows.replace(/^/, '') : pubRows}</dl>${reveal && r.notes ? `<h3>${t('notes')}</h3><p class="dsum">${esc(r.notes)}</p>` : ''}${reveal ? '' : `<p class="note">${t('blindNote')}</p>`}</div><aside class="side">${side}</aside></div>`;
+        + row('ownerDep', yn(r.owner_dependent)) + row('reason', esc(r.reason_for_sale || '—')) + row('address', esc(r.address || '—'))
+        + row('mapUrl', r.map_url ? `<a href="${esc(r.map_url)}" target="_blank" rel="noopener noreferrer">${esc(r.map_url)}</a>` : '—')
+        + row('social', (r.social_links || '').split('\n').filter(Boolean).map((x) => `<a href="${esc(x)}" target="_blank" rel="noopener noreferrer">${esc(x)}</a>`).join('<br>') || '—') + row('assetsL', esc(r.assets_description || '—')) : '';
+      const fl = reveal ? files.listFor(id) : [], filesHtml = fl.length ? `<h3>${t('docs')}</h3><div class="gallery">${fl.filter((f) => f.kind === 'photo').map((f) => `<a href="/files/${f.id}" target="_blank" rel="noopener"><img src="/files/${f.id}" alt="" loading="lazy"></a>`).join('')}</div><ul class="doclist">${fl.filter((f) => f.kind !== 'photo').map((f) => `<li><a href="/files/${f.id}" target="_blank" rel="noopener">${esc(f.original_name)}</a></li>`).join('')}</ul>` : '';
+      const buy = r.status === 'published' && !canManage(u, r) ? purchases.form(lang, id, u, req.csrf, url.searchParams.get('purchase')) : '';
+      const body = `${bar}<div class="detail"><div><span class="badge ${reveal ? 'ok' : ''}">${reveal ? t('revealed') : t('blind')}</span>${c.demo ? ` <span class="tag demo">${t('demo')}</span>` : ''}${c.rating ? ` <span class="tag r-${c.rating}">${pick(RATING, c.rating, lang)}</span>` : ''}<h2 class="dtitle">${esc(c.title)}</h2><p class="dsum">${esc(c.summary)}</p>${c.rating && c.ratingNote ? `<p class="note"><strong>${t('ratingT')}:</strong> ${esc(c.ratingNote)}</p>` : ''}
+<dl class="facts">${reveal ? privRows.replace(/^/, '') : pubRows}</dl>${reveal && r.notes ? `<h3>${t('notes')}</h3><p class="dsum">${esc(r.notes)}</p>` : ''}${filesHtml}${reveal ? '' : `<p class="note">${t('blindNote')}</p>`}</div><aside class="side">${side}${buy}</aside></div>`;
       return page(c.title, box(c.title, body, true));
     }
 
@@ -139,18 +146,20 @@ module.exports = function makeListings(db, { send: send0, readBody, layout, foot
       const own = lid ? q('SELECT l.*,p.business_name,p.contact_phone,p.notes FROM listings l LEFT JOIN listing_private p ON p.listing_id=l.id WHERE l.id=?', lid) : null;
       if (lid && (!own || !canManage(u, own))) return fail(404, 'e404');
       if (!sub) { // dashboard
-        const rows = all(`SELECT l.id,l.title_ar,l.status,l.moderation_note,l.asking_price_egp,u.email,(SELECT COUNT(*) FROM nda_requests n WHERE n.listing_id=l.id AND n.status='pending') pend FROM listings l JOIN users u ON u.id=l.owner_id ${isStaff(u) ? '' : 'WHERE l.owner_id=?'} ORDER BY l.id DESC`, ...(isStaff(u) ? [] : [u.id]));
+        const rows = all(`SELECT l.id,l.title_ar,l.status,l.moderation_note,l.asking_price_egp,u.email,(SELECT COUNT(*) FROM purchase_requests pr WHERE pr.listing_id=l.id) purch,(SELECT COUNT(*) FROM nda_requests n WHERE n.listing_id=l.id AND n.status='pending') pend FROM listings l JOIN users u ON u.id=l.owner_id ${isStaff(u) ? '' : 'WHERE l.owner_id=?'} ORDER BY l.id DESC`, ...(isStaff(u) ? [] : [u.id]));
         const act2 = (r) => [['draft', 'unpublish', r.status === 'published'], ['published', 'publish', r.status !== 'published'], ['sold', 'sold', r.status !== 'sold'], ['archived', 'archive', r.status !== 'archived']].filter((x) => x[2])
           .map(([s, k]) => `<form class="inline" method="post" action="/${lang}/seller/listings/${r.id}/status">${csrf}<input type="hidden" name="status" value="${s}"><button class="linkbtn">${t(k)}</button></form>`).join(' · ');
-        return page(t('mine'), box(t('mine'), `${sellerOk ? `<p><a class="btn solid" href="/${lang}/seller/listings/new">${t('newL')}</a></p>` : ''}<div class="rows">${rows.map((r) => `<div class="rowc"><div><strong>${esc(r.title_ar)}</strong>${isStaff(u) ? ` <span class="hint">${esc(r.email)}</span>` : ''}<br><span class="pill2 s-${r.status}">${pick(STATUS, r.status, lang)}</span>${r.moderation_note ? ` <span class="hint">${esc(r.moderation_note)}</span>` : ''}${r.pend ? ` <a href="/${lang}/requests">${r.pend} ${t('reqCount')}</a>` : ''}</div><div class="acts"><a href="/${lang}/listings/${r.id}">${t('open')}</a> · <a href="/${lang}/seller/listings/${r.id}/edit">${t('edit')}</a> · ${act2(r)}</div></div>`).join('') || `<p class="note">${t('none2')}</p>`}</div>`, true));
+        return page(t('mine'), box(t('mine'), `${sellerOk ? `<p><a class="btn solid" href="/${lang}/seller/listings/new">${t('newL')}</a></p>` : ''}<div class="rows">${rows.map((r) => `<div class="rowc"><div><strong>${esc(r.title_ar)}</strong>${isStaff(u) ? ` <span class="hint">${esc(r.email)}</span>` : ''}<br><span class="pill2 s-${r.status}">${pick(STATUS, r.status, lang)}</span>${r.moderation_note ? ` <span class="hint">${esc(r.moderation_note)}</span>` : ''}${r.pend ? ` <a href="/${lang}/requests">${r.pend} ${t('reqCount')}</a>` : ''}${r.purch ? ` <a href="/${lang}/purchases">${r.purch} ${t('purchN')}</a>` : ''}</div><div class="acts"><a href="/${lang}/listings/${r.id}">${t('open')}</a> · <a href="/${lang}/seller/listings/${r.id}/edit">${t('edit')}</a> · <a href="/${lang}/seller/listings/${r.id}/files">${t('filesBtn')}</a> · ${act2(r)}</div></div>`).join('') || `<p class="note">${t('none2')}</p>`}</div>`, true));
       }
       if (act === 'status') {
         if (!post) return go(`/${lang}/seller/listings`);
         const s = g('status'); if (!['draft', 'published', 'sold', 'archived'].includes(s)) return fail(400, 'eForbid');
-        const need = s === 'published' && !isStaff(u) && q("SELECT value v FROM settings WHERE key='listing_approval'")?.v === '1'; // admin approval mode
+        const need = s === 'published' && !isStaff(u); // sellers never publish directly: admin review is mandatory
+        if (need && files.missing(lid).length) return go(`/${lang}/seller/listings/${lid}/files?missing=1`);
         const fin = need ? 'pending_review' : s;
         run(`UPDATE listings SET status=?, published_at=CASE WHEN ?='published' AND status<>'published' THEN CURRENT_TIMESTAMP ELSE published_at END, updated_at=CURRENT_TIMESTAMP WHERE id=?`, fin, fin, lid);
         if (fin === 'published') hooks.onPublish(lid);
+        if (fin === 'pending_review' && own.status !== 'pending_review') hooks.onSubmit(lid);
         return go(`/${lang}/seller/listings`);
       }
       if (sub === 'new' && !sellerOk) return fail(403, 'eForbid');
@@ -170,6 +179,7 @@ ${inp('years', 'years_operating', 'number', 'min="0" max="200"')}${inp('priceIn'
 ${sel('legal', 'legal_form', L2(LEGAL), v.legal_form)}${sel('premises', 'premises_tenure', L2(PREM), v.premises_tenure)}
 <label class="chk"><input type="checkbox" name="has_commercial_register" value="1" ${v.has_commercial_register ? 'checked' : ''}> ${t('register')}</label><label class="chk"><input type="checkbox" name="has_tax_card" value="1" ${v.has_tax_card ? 'checked' : ''}> ${t('tax')}</label>
 ${sel('ownerDep', 'owner_dependent', [['1', t('yes')], ['0', t('no')]], v.owner_dependent == null ? '' : String(v.owner_dependent))}${area('reason', 'reason_for_sale', 2, 300)}${area('notes', 'notes', 5, 3000)}
+${inp('address', 'address', 'text', 'maxlength="300"')}${inp('mapUrl', 'map_url', 'url', 'maxlength="300" dir="ltr"')}${area('social', 'social_links', 3, 700)}${area('assetsL', 'assets_description', 3, 2000)}
 <button class="btn solid lg">${t('save')}</button></form>`;
       };
       if (!post) return page(sub === 'new' ? t('newL') : t('editL'), box(sub === 'new' ? t('newL') : t('editL'), form(values(own)), true));
@@ -178,20 +188,21 @@ ${sel('ownerDep', 'owner_dependent', [['1', t('yes')], ['0', t('no')]], v.owner_
       const d = { title_ar: g('title_ar'), title_en: g('title_en'), description_ar: g('description_ar'), description_en: g('description_en'), category_id: Number(g('category_id')) || null, governorate: g('governorate'), deal_type: g('deal_type'),
         years_operating: n('years_operating'), asking_price_egp: n('asking_price_egp'), annual_revenue_egp: n('annual_revenue_egp'), annual_net_profit_egp: n('annual_net_profit_egp'), employees_count: n('employees_count'),
         business_name: g('business_name'), contact_phone: g('contact_phone'), legal_form: g('legal_form'), premises_tenure: g('premises_tenure'), has_commercial_register: f.get('has_commercial_register') ? 1 : 0, has_tax_card: f.get('has_tax_card') ? 1 : 0, quick_sale: f.get('quick_sale') ? 1 : 0, installments: f.get('installments') ? 1 : 0, real_property_included: f.get('real_property_included') ? 1 : 0,
-        owner_dependent: g('owner_dependent') === '' ? null : g('owner_dependent') === '1' ? 1 : 0, reason_for_sale: g('reason_for_sale').slice(0, 300), notes: g('notes').slice(0, 3000) };
+        owner_dependent: g('owner_dependent') === '' ? null : g('owner_dependent') === '1' ? 1 : 0, reason_for_sale: g('reason_for_sale').slice(0, 300), notes: g('notes').slice(0, 3000),
+        address: g('address').slice(0, 300), map_url: g('map_url').slice(0, 300), social_links: g('social_links').split(/\r?\n/).map((x) => x.trim()).filter(Boolean).slice(0, 5).join('\n'), assets_description: g('assets_description').slice(0, 2000) };
       const publicText = [d.title_ar, d.title_en, d.description_ar, d.description_en].join(' \n ').toLowerCase(), nm = d.business_name.toLowerCase();
       const e = d.title_ar.length < 5 || d.title_ar.length > 120 || d.title_en.length > 120 || d.description_ar.length < 20 || d.description_ar.length > 1200 || d.description_en.length > 1200 ? 'eTitle'
         : !d.category_id || !q('SELECT 1 FROM categories WHERE id=?', d.category_id) ? 'eCat' : !isGov(d.governorate) ? 'eGov' : !DEAL[d.deal_type] ? 'eDeal'
         : [d.years_operating, d.asking_price_egp, d.annual_revenue_egp, d.annual_net_profit_egp, d.employees_count].some(Number.isNaN) || !d.asking_price_egp ? 'eNum'
         : d.business_name.length < 2 || d.business_name.length > 120 || (ascii(d.contact_phone).match(/\d/g) || []).length < 7 ? 'eName'
-        : (nm.length >= 3 && publicText.includes(nm)) || /\d[\d\s().-]{6,}\d/.test(ascii(publicText)) || /@|https?:|www\./.test(publicText) ? 'eLeak' : null;
+        : (nm.length >= 3 && publicText.includes(nm)) || /\d[\d\s().-]{6,}\d/.test(ascii(publicText)) || /@|https?:|www\./.test(publicText) ? 'eLeak' : (d.map_url && !/^https?:\/\/\S+$/i.test(d.map_url)) || d.social_links.split('\n').some((x) => x && !/^https?:\/\/\S{3,190}$/i.test(x)) ? 'eLinks' : null;
       if (e) return page(t('editL'), box(t('editL'), form({ ...d, notes: d.notes }, e), true), 400);
       if (d.legal_form && !LEGAL[d.legal_form]) d.legal_form = ''; if (d.premises_tenure && !PREM[d.premises_tenure]) d.premises_tenure = '';
-      const cols = ['title_ar', 'title_en', 'description_ar', 'description_en', 'category_id', 'governorate', 'deal_type', 'years_operating', 'asking_price_egp', 'annual_revenue_egp', 'annual_net_profit_egp', 'employees_count', 'legal_form', 'premises_tenure', 'has_commercial_register', 'has_tax_card', 'quick_sale', 'installments', 'real_property_included', 'owner_dependent', 'reason_for_sale'];
+      const cols = ['title_ar', 'title_en', 'description_ar', 'description_en', 'category_id', 'governorate', 'deal_type', 'years_operating', 'asking_price_egp', 'annual_revenue_egp', 'annual_net_profit_egp', 'employees_count', 'legal_form', 'premises_tenure', 'has_commercial_register', 'has_tax_card', 'quick_sale', 'installments', 'real_property_included', 'owner_dependent', 'reason_for_sale', 'address', 'map_url', 'social_links', 'assets_description'];
       const vals = cols.map((k) => (d[k] === '' ? null : d[k]));
+      let id2 = lid;
       db.exec('BEGIN');
       try {
-        let id2 = lid;
         if (sub === 'new') id2 = Number(run(`INSERT INTO listings(owner_id,${cols.join(',')}) VALUES(?,${cols.map(() => '?').join(',')})`, u.id, ...vals).lastInsertRowid);
         else {
           run(`UPDATE listings SET ${cols.map((k) => `${k}=?`).join(',')}, updated_at=CURRENT_TIMESTAMP WHERE id=?`, ...vals, lid);
@@ -202,7 +213,7 @@ ${sel('ownerDep', 'owner_dependent', [['1', t('yes')], ['0', t('no')]], v.owner_
         run('INSERT INTO listing_private(listing_id,business_name,contact_phone,notes) VALUES(?,?,?,?) ON CONFLICT(listing_id) DO UPDATE SET business_name=excluded.business_name,contact_phone=excluded.contact_phone,notes=excluded.notes', id2, d.business_name, d.contact_phone, d.notes || null);
         db.exec('COMMIT');
       } catch (err) { db.exec('ROLLBACK'); throw err; }
-      return go(`/${lang}/seller/listings`);
+      return go(`/${lang}/seller/listings/${id2}/files`);
     }
 
     // ---------- NDA / access requests ----------
@@ -227,5 +238,5 @@ ${buyer ? '' : `<br>${t('from')}: ${esc(r.full_name)} · ${esc(dn.of(r.country) 
     }
     return false;
   }
-  return { handle, teaser, range, short, cats, PRICE, REVENUE, PROFIT };
+  return { handle, teaser, range, short, cats, PRICE, REVENUE, PROFIT, RATING };
 };

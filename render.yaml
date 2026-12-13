@@ -24,3 +24,5 @@ services:
       - { key: RESEND_API_KEY, sync: false }
       - { key: SUPERADMIN_EMAIL, value: bebonagar2018@gmail.com }
       - { key: SUPERADMIN_PASSWORD, sync: false }
+      - { key: JUDGE_EMAIL, sync: false }
+      - { key: JUDGE_PASSWORD, sync: false }

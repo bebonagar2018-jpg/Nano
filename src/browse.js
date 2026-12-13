@@ -10,7 +10,7 @@ const safeEq = (a, b) => typeof a === 'string' && typeof b === 'string' && a.len
 const ascii = (s) => String(s).replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660);
 const SORTS = { new: 'l.published_at DESC, l.id DESC', pa: 'l.asking_price_egp ASC, l.id DESC', pd: 'l.asking_price_egp DESC, l.id DESC',
   ra: '(l.annual_revenue_egp IS NULL), l.annual_revenue_egp ASC', rd: '(l.annual_revenue_egp IS NULL), l.annual_revenue_egp DESC', na: '(l.annual_net_profit_egp IS NULL), l.annual_net_profit_egp ASC', nd: '(l.annual_net_profit_egp IS NULL), l.annual_net_profit_egp DESC' };
-const BASE = { food: 2.2, retail: 2.2, services: 2.6, manufacturing: 2.9, trading: 2.4, health: 3.0, education: 2.6, digital: 3.0 };
+const { BASE, valuate } = require('./valuation');
 
 const B = { // [ar, en]
   browse: ['تصفّح الأنشطة للبيع', 'Browse businesses for sale'], filters: ['تصفية النتائج', 'Filter your search'], showing: ['عرض', 'Showing'], of: ['من', 'of'], sortBy: ['الترتيب', 'Sort by'], per: ['عدد النتائج', 'Show'],
@@ -19,7 +19,7 @@ const B = { // [ar, en]
   price: ['السعر المطلوب', 'Asking price'], revenue: ['الإيراد السنوي', 'Annual revenue'], profit: ['صافي الربح السنوي', 'Annual net profit'], min: ['من', 'Min'], max: ['إلى', 'Max'], any: ['أي', 'Any'], disclosed: ['المعلن عنه فقط', 'Disclosed only'],
   property: ['العقار والمقر', 'Property'], leased: ['مستأجر', 'Leased premises'], owned: ['مقر مملوك', 'Owned premises'], realProp: ['يشمل عقارًا', 'Includes real property'], typeG: ['نوع الصفقة', 'Type of sale'], quick: ['بيع سريع', 'Quick sale'], inst: ['تقسيط من المالك', 'Owner installments'],
   mgmt: ['الإدارة', 'Management'], ownerM: ['يديره المالك', 'Owner managed'], absentee: ['يعمل بدون المالك', 'Runs without the owner'], age: ['عمر الإعلان', 'Listing age'], anytime: ['في أي وقت', 'Anytime'], d3: ['آخر ٣ أيام', 'Last 3 days'], d14: ['آخر ١٤ يومًا', 'Last 14 days'], d30: ['آخر شهر', 'Last month'], d90: ['آخر ٣ شهور', 'Last 3 months'],
-  apply: ['تطبيق', 'Apply'], reset: ['إعادة ضبط', 'Reset'], blind: ['إعلان سري', 'Blind listing'], isNew: ['جديد', 'New'], reduced: ['تخفيض سعر', 'Price reduced'], none: ['لا توجد أنشطة مطابقة. جرّب تخفيف الفلاتر.', 'No businesses match. Try fewer filters.'],
+  apply: ['تطبيق', 'Apply'], reset: ['إعادة ضبط', 'Reset'], demo: ['بيانات تجريبية', 'Demo data'], ratingF: ['تقييم نانو للسعر', 'Nano price rating'], blind: ['إعلان سري', 'Blind listing'], isNew: ['جديد', 'New'], reduced: ['تخفيض سعر', 'Price reduced'], none: ['لا توجد أنشطة مطابقة. جرّب تخفيف الفلاتر.', 'No businesses match. Try fewer filters.'],
   view: ['عرض التفاصيل', 'View details'], save: ['حفظ', 'Save'], saved: ['محفوظ', 'Saved'], prev: ['السابق', 'Previous'], next: ['التالي', 'Next'], yrs: ['سنوات التشغيل', 'Years operating'],
   alertBtn: ['أنشئ تنبيهًا بإيميل لهذا البحث', 'Email me new listings for this search'], alertLogin: ['سجّل الدخول كمشتري لإنشاء تنبيه', 'Log in as a buyer to create an alert'], alertOk: ['تم إنشاء التنبيه. سنرسل لك إيميلًا عند نشر نشاط مطابق.', 'Alert created. We will email you when a matching listing is published.'], alertMax: ['وصلت للحد الأقصى (١٠ تنبيهات).', 'You reached the limit (10 alerts).'],
   alertsT: ['تنبيهاتي', 'My alerts'], noAlerts: ['لا توجد تنبيهات.', 'No alerts yet.'], savedT: ['الإعلانات المحفوظة', 'Saved listings'], noSaved: ['لم تحفظ أي إعلان بعد.', 'You have not saved any listing yet.'], open: ['فتح البحث', 'Run search'], del: ['حذف', 'Delete'], buyerOnly: ['هذه الميزة للمشترين.', 'This feature is for buyers.'],
@@ -52,7 +52,7 @@ module.exports = function makeBrowse(db, { send: send0, readBody, layout, footer
     if (!o.pmin && !o.pmax && /^[0-4]$/.test(v('price'))) { const i = +v('price'); o.pmin = i; o.pmax = i < 4 ? i + 1 : 0; } // legacy ?price=bucket links
     for (const k of ['dr', 'dn', 'quick', 'inst', 'prop']) o[k] = v(k) === '1' ? '1' : '';
     o.prem = ['owned', 'leased'].includes(v('prem')) ? v('prem') : ''; o.mgmt = ['owner', 'absentee'].includes(v('mgmt')) ? v('mgmt') : '';
-    o.age = ['3', '14', '30', '90'].includes(v('age')) ? v('age') : ''; o.sort = SORTS[v('sort')] ? v('sort') : 'new'; o.per = ['12', '24', '48'].includes(v('per')) ? +v('per') : 12;
+    o.age = ['3', '14', '30', '90'].includes(v('age')) ? v('age') : ''; o.rating = ['expensive', 'bargain', 'underpriced', 'fair'].includes(v('rating')) ? v('rating') : ''; o.sort = SORTS[v('sort')] ? v('sort') : 'new'; o.per = ['12', '24', '48'].includes(v('per')) ? +v('per') : 12;
     o.page = Math.max(1, parseInt(v('page'), 10) || 1); return o;
   }
   const canon = (o) => { const s = new URLSearchParams(); for (const [k, val] of Object.entries(o)) if (val && val !== 0 && !['page', 'per'].includes(k) && !(k === 'sort' && val === 'new')) s.set(k, val); return s.toString(); };
@@ -63,10 +63,11 @@ module.exports = function makeBrowse(db, { send: send0, readBody, layout, footer
     for (const [mn, mx, col, edges] of RANGES) { if (o[mn]) { w.push(`l.${col}>=?`); a.push(edges[o[mn] - 1]); } if (o[mx]) { w.push(`l.${col}<?`); a.push(edges[o[mx] - 1]); } }
     if (o.dr) w.push('l.annual_revenue_egp IS NOT NULL'); if (o.dn) w.push('l.annual_net_profit_egp IS NOT NULL');
     if (o.prem) { w.push('l.premises_tenure=?'); a.push(o.prem); } if (o.quick) w.push('l.quick_sale=1'); if (o.inst) w.push('l.installments=1'); if (o.prop) w.push('l.real_property_included=1');
+    if (o.rating) { w.push('l.price_rating=?'); a.push(o.rating); }
     if (o.mgmt) w.push(`l.owner_dependent=${o.mgmt === 'owner' ? 1 : 0}`); if (o.age) { w.push("l.published_at>=datetime('now',?)"); a.push(`-${o.age} days`); }
     return [w, a];
   }
-  const COLS = `l.id,l.governorate,l.title_ar,l.title_en,l.description_ar,l.description_en,l.asking_price_egp,l.annual_revenue_egp,l.annual_net_profit_egp,l.years_operating,l.deal_type,l.premises_tenure,l.owner_dependent,l.quick_sale,l.installments,l.real_property_included,
+  const COLS = `l.id,l.governorate,l.title_ar,l.title_en,l.description_ar,l.description_en,l.asking_price_egp,l.annual_revenue_egp,l.annual_net_profit_egp,l.years_operating,l.deal_type,l.premises_tenure,l.owner_dependent,l.price_rating,l.is_demo,l.quick_sale,l.installments,l.real_property_included,
     (l.published_at>=datetime('now','-7 days')) is_new,(l.previous_price_egp IS NOT NULL AND l.price_changed_at>=datetime('now','-30 days')) reduced,c.name_ar,c.name_en,c.slug`;
 
   function notify(id) { // email buyers whose saved searches match a newly published listing
@@ -98,7 +99,7 @@ module.exports = function makeBrowse(db, { send: send0, readBody, layout, footer
 
     const card = (r, next) => { const c = lh.teaser(r, lang), isSaved = favs.has(r.id), chips = [r.premises_tenure === 'leased' && t('leased'), r.premises_tenure === 'owned' && t('owned'), r.real_property_included && t('realProp'), r.owner_dependent === 0 && t('absentee'), r.installments && t('inst'), r.quick_sale && t('quick')].filter(Boolean);
       return `<article class="lcard"><a class="thumb" href="/${lang}/listings/${r.id}" tabindex="-1" aria-hidden="true">${icon(r.slug, 34)}</a><div class="lc-body">
-<div class="lc-top"><span class="badge">${t('blind')}</span>${r.is_new ? `<span class="tag new">${t('isNew')}</span>` : ''}${r.reduced ? `<span class="tag red">${t('reduced')}</span>` : ''}<span class="lc-meta">${esc(c.sector)} · ${esc(c.gov)}</span></div>
+<div class="lc-top"><span class="badge">${t('blind')}</span>${r.is_new ? `<span class="tag new">${t('isNew')}</span>` : ''}${r.reduced ? `<span class="tag red">${t('reduced')}</span>` : ''}${r.is_demo ? `<span class="tag demo">${t('demo')}</span>` : ''}${r.price_rating ? `<span class="tag r-${r.price_rating}">${esc(lh.RATING[r.price_rating][ar ? 0 : 1])}</span>` : ''}<span class="lc-meta">${esc(c.sector)} · ${esc(c.gov)}</span></div>
 <h3><a href="/${lang}/listings/${r.id}">${esc(c.title)}</a></h3><p class="lc-sum">${esc(c.summary)}</p>
 <dl class="trio"><div><dt>${t('price')}</dt><dd>${esc(c.price)}</dd></div><div><dt>${t('revenue')}</dt><dd>${esc(c.revenue)}</dd></div><div><dt>${t('profit')}</dt><dd>${esc(c.profit)}</dd></div></dl>
 ${chips.length ? `<ul class="feat">${chips.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
@@ -122,6 +123,7 @@ ${rng('price', 'pmin', 'pmax', PRICE)}${rng('revenue', 'rmin', 'rmax', REVENUE, 
 <fieldset class="fs"><legend>${t('typeG')}</legend>${ck('quick', 'quick', cnt.quick)}${ck('inst', 'inst', cnt.inst)}</fieldset>
 <fieldset class="fs"><legend>${t('mgmt')}</legend>${rd('mgmt', 'owner', 'ownerM', cnt.owner)}${rd('mgmt', 'absentee', 'absentee', cnt.absentee)}</fieldset>
 <label>${t('age')}<select name="age"><option value="">${t('anytime')}</option>${[['3', 'd3'], ['14', 'd14'], ['30', 'd30'], ['90', 'd90']].map(([v, k]) => opt(v, t(k), o.age)).join('')}</select></label>
+<label>${t('ratingF')}<select name="rating"><option value="">${t('any')}</option>${['bargain', 'fair', 'expensive', 'underpriced'].map((k) => opt(k, lh.RATING[k][ar ? 0 : 1], o.rating)).join('')}</select></label>
 <div class="fbtn"><button class="btn solid">${t('apply')}</button><a class="btn plain" href="/${lang}/listings">${t('reset')}</a></div></form>`;
       const sortSel = `<label>${t('sortBy')} <select name="sort" form="filters" data-auto>${[['new', 'sNew'], ['pa', 'sPA'], ['pd', 'sPD'], ['ra', 'sRA'], ['rd', 'sRD'], ['na', 'sNA'], ['nd', 'sND']].map(([v, k]) => opt(v, t(k), o.sort)).join('')}</select></label><label>${t('per')} <select name="per" form="filters" data-auto>${[12, 24, 48].map((n) => opt(n, nf.format(n), o.per)).join('')}</select></label>`;
       const keep = (n) => { const s = new URLSearchParams(url.searchParams); s.set('page', n); return `/${lang}/listings?${s}`; }, next = `/${lang}/listings${url.search}`;
@@ -166,8 +168,7 @@ ${rng('price', 'pmin', 'pmax', PRICE)}${rng('revenue', 'rmin', 'rmax', REVENUE, 
       if (cat && Number.isFinite(profit) && profit > 0 && profit < 1e12) {
         const slug = lh.cats().find((c) => String(c.id) === cat)?.slug;
         if (slug === 'dormant' || !BASE[slug]) result = `<p class="note">${t('dormantNote')}</p>`;
-        else { let mu = BASE[slug] + (dep === 'abs' ? 0.3 : -0.3) + { high: 0.3, mid: 0, low: -0.5 }[docs] + (recur === 'high' ? 0.4 : 0) + { up: 0.3, flat: 0, down: -0.4 }[trend] + (years >= 5 ? 0.2 : years < 2 ? -0.3 : 0);
-          mu = Math.min(4.2, Math.max(1.4, mu)); const lo = mu - 0.4, hi = mu + 0.4, f1 = (n) => nf.format(Math.round(n * 10) / 10), cur = ar ? 'ج.م' : 'EGP';
+        else { const { lo, hi } = valuate({ slug, dep, docs, recur, trend, years }), f1 = (n) => nf.format(Math.round(n * 10) / 10), cur = ar ? 'ج.م' : 'EGP';
           result = `<div class="result"><h2>${t('resT')}</h2><dl class="facts"><div><dt>${t('mult')}</dt><dd>${f1(lo)} – ${f1(hi)}×</dd></div><div><dt>${t('range')}</dt><dd>${nf.format(Math.round(profit * lo))} – ${nf.format(Math.round(profit * hi))} ${cur}</dd></div><div><dt>${t('yield')}</dt><dd>${nf.format(Math.round(100 / hi))}% – ${nf.format(Math.round(100 / lo))}%</dd></div></dl><p><a class="btn solid" href="/${lang}/${u?.role === 'seller' ? 'seller/listings/new' : 'register'}">${t('sellCta')}</a></p></div>`; }
       }
       const sel = (name, label, opts, cur) => `<label>${t(label)}<select name="${name}">${opts.map(([v, k]) => opt(v, t(k), cur)).join('')}</select></label>`;

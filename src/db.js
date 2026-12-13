@@ -115,6 +115,24 @@ PRAGMA user_version=5;`);
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }
   }
+  if (db.prepare('PRAGMA user_version').get().user_version < 6) {
+    const addCol = (t, c, def) => { if (!db.prepare(`PRAGMA table_info(${t})`).all().some((r) => r.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`); };
+    db.exec('BEGIN');
+    try {
+      addCol('listings', 'address', 'TEXT'); addCol('listings', 'map_url', 'TEXT'); addCol('listings', 'social_links', 'TEXT'); addCol('listings', 'assets_description', 'TEXT');
+      addCol('listings', 'price_rating', "TEXT CHECK(price_rating IN ('expensive','bargain','underpriced','fair'))"); addCol('listings', 'rating_note', 'TEXT'); addCol('listings', 'is_demo', 'INTEGER NOT NULL DEFAULT 0');
+      db.exec(`
+CREATE TABLE IF NOT EXISTS listing_files(id INTEGER PRIMARY KEY, listing_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('register','tax_card','financials','photo')), original_name TEXT NOT NULL, stored_name TEXT NOT NULL UNIQUE, mime TEXT NOT NULL, size INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS purchase_requests(id INTEGER PRIMARY KEY, listing_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE, buyer_id INTEGER NOT NULL REFERENCES users(id),
+  offered_price_egp INTEGER, message TEXT, phone TEXT, status TEXT NOT NULL DEFAULT 'new' CHECK(status IN ('new','in_progress','completed','cancelled')), admin_note TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(listing_id, buyer_id));
+CREATE INDEX IF NOT EXISTS idx_files_listing ON listing_files(listing_id);
+CREATE INDEX IF NOT EXISTS idx_purchase_buyer ON purchase_requests(buyer_id);
+PRAGMA user_version=6;`);
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+  }
   const s = db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)');
   Object.entries(DEFAULT_SETTINGS).forEach(([k, v]) => s.run(k, v));
   return db;

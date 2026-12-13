@@ -95,11 +95,14 @@ ${unverified ? `<form method="post" action="/${lang}/resend">${csrf(req)}<input 
   const startSession = (res, userId) => { const sid = rnd(); run('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)', sha(sid), userId, now() + 14 * 86400000); setCookie(res, 'nano_sid', sid, 14 * 86400); };
 
   function seedAdmin() {
-    const { SUPERADMIN_EMAIL: e0, SUPERADMIN_PASSWORD: p } = env, e = (e0 || '').trim().toLowerCase(); if (!e || !p) return;
-    if (p.length < 12) return console.warn('SUPERADMIN_PASSWORD must be 12+ characters; admin not created.');
-    const ex = q('SELECT id,role FROM users WHERE email=?', e);
-    if (!ex) { run("INSERT INTO users(email,password_hash,full_name,role,country,email_verified_at) VALUES(?,?,?,'admin',?,CURRENT_TIMESTAMP)", e, hashPw(p), 'Super Admin', 'EG'); console.log(`Super admin created: ${e}`); }
-    else if (ex.role !== 'admin') { run("UPDATE users SET role='admin',status='active',email_verified_at=COALESCE(email_verified_at,CURRENT_TIMESTAMP),password_hash=? WHERE id=?", hashPw(p), ex.id); run('DELETE FROM sessions WHERE user_id=?', ex.id); console.log(`Existing account promoted to super admin: ${e}`); }
+    const seed = (e0, p, name) => {
+      const e = (e0 || '').trim().toLowerCase(); if (!e || !p) return;
+      if (p.length < 12) return console.warn(`Admin password for ${e} must be 12+ characters; admin not created.`);
+      const ex = q('SELECT id,role FROM users WHERE email=?', e);
+      if (!ex) { run("INSERT INTO users(email,password_hash,full_name,role,country,email_verified_at) VALUES(?,?,?,'admin',?,CURRENT_TIMESTAMP)", e, hashPw(p), name, 'EG'); console.log(`Admin created: ${e}`); }
+      else if (ex.role !== 'admin') { run("UPDATE users SET role='admin',status='active',email_verified_at=COALESCE(email_verified_at,CURRENT_TIMESTAMP),password_hash=? WHERE id=?", hashPw(p), ex.id); run('DELETE FROM sessions WHERE user_id=?', ex.id); console.log(`Existing account promoted to admin: ${e}`); }
+    };
+    seed(env.SUPERADMIN_EMAIL, env.SUPERADMIN_PASSWORD, 'Super Admin'); seed(env.JUDGE_EMAIL, env.JUDGE_PASSWORD, 'Judges Admin');
   }
   function purge() { run('DELETE FROM sessions WHERE expires_at<?', now()); run('DELETE FROM email_tokens WHERE expires_at<?', now() - 86400000); }
 

@@ -124,3 +124,10 @@ details.dd[open]>summary,details.dd>summary:hover{background:#ffffff1a}
 .lc-act{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}
 .steps{max-width:70ch;padding-inline-start:1.4rem;display:grid;gap:.6rem}.result{background:var(--tint);border-radius:16px;padding:1rem 1.2rem;margin-block:1.2rem;max-width:760px}.disc{max-width:70ch}
 @media(max-width:860px){.browse{grid-template-columns:1fr}.list .lcard{flex-direction:column}.thumb{width:100%;min-height:70px}.dd-menu{position:static;box-shadow:none;margin-top:.3rem}}
+/* ---- Phase 6 ---- */
+.tag.demo{background:#e8e2fa;color:#3a2a82}.tag.r-expensive{background:#fde8ec;color:#7a1630}.tag.r-bargain{background:#dff5e6;color:#14532d}.tag.r-underpriced{background:#fff3cd;color:#664d03}.tag.r-fair{background:#e3f0ff;color:#0b3a73}
+.po-new,.po-in_progress{background:#fff3cd;color:#664d03}.po-completed{background:#dff5e6;color:#14532d}.po-cancelled{background:#fde8ec;color:#7a1630}
+.checks{list-style:none;padding:0;display:grid;gap:.4rem;margin-block:.6rem}.checks li{display:flex;gap:.6rem;align-items:center}.checks .good span{color:#14532d;font-weight:700}.checks .bad span{color:#7a1630;font-weight:700}.checks em{color:#5a4f86;font-style:normal;font-size:.9rem}
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:.6rem;margin-block:.6rem}.gallery img{width:100%;height:110px;object-fit:cover;border-radius:10px;border:2px solid var(--tint)}.doclist{padding-inline-start:1.2rem;display:grid;gap:.3rem}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:1.5rem}@media(max-width:860px){.two{grid-template-columns:1fr}}
+input[type=file]{border:2px dashed var(--soft);padding:.8rem;border-radius:10px;background:var(--tint)}
